@@ -1,0 +1,162 @@
+class_name DriverMaker
+extends Node3D
+## Where the player makes the driver they take to every race.
+
+const OPTIONS_PATH := "res://data/driver_parts.json"
+const START_FROM := "grand_prix.ldr"
+const COLOURS: Array[String] = ["4", "25", "484", "14", "226", "10", "2", "322", "1", "22", "5",
+		"19", "70", "308", "0", "71", "15"]
+## Pieces that share one colour.
+const COLOURED_WITH := {"Body": ["Body", "Right arm", "Left arm"], "Legs": ["Hips", "Right leg", "Left leg"]}
+const TURN_RATE := 0.6
+
+var design: DriverDesign
+## Which tab what is worn came from, so its colour is kept within that tab.
+var _worn_from := ""
+var _name_box := LineEdit.new()
+var _message := Label.new()
+var _panel := PanelContainer.new()
+
+@onready var _figure: MeshInstance3D = $Figure
+@onready var _camera: Camera3D = $Camera
+
+
+func _ready() -> void:
+	design = DriverDesign.read(DriverDesign.player if DriverDesign.player_exists() else START_FROM)
+	_build_interface()
+	if DriverDesign.player_exists():
+		_name_box.text = design.name
+	_show_figure()
+
+
+func _process(delta: float) -> void:
+	_figure.rotation.y += TURN_RATE * delta
+	var size := get_viewport().get_visible_rect().size
+	_camera.h_offset = _panel.size.x / 2.0 * _camera.size / size.y
+
+
+func choose(group: String, option: Dictionary) -> void:
+	if option.has("bare"):
+		design.bare_head()
+		_worn_from = ""
+	elif group in ["Hair", "Hats"]:
+		var code: String = design.part_of("Head")[1] if _worn_from == group else option.colour
+		design.wear(option.id, code, option.get("extra", {}))
+		_worn_from = group
+	elif group == "Legs":
+		design.wear_legs(option.id, option.colour)
+	else:
+		design.swap(group, option.id, option.colour)
+		if group == "Body":
+			recolour("Body", option.colour)
+	_show_figure()
+
+
+func recolour(piece: String, code: String) -> void:
+	for each: String in COLOURED_WITH.get(piece, [piece]):
+		design.recolour(each, code)
+	_show_figure()
+
+
+func start_from(id: String) -> void:
+	design.copy(LDrawLibrary.text(id).split("\n", false))
+	_worn_from = ""
+	_show_figure()
+
+
+func finish() -> void:
+	design.name = _name_box.text.strip_edges()
+	if design.name.is_empty():
+		_message.text = "No name"
+		return
+	var error := design.save_as_player()
+	if error != OK:
+		_message.text = "Not saved: %s" % error_string(error)
+		return
+	get_tree().change_scene_to_file("res://scenes/garage.tscn")
+
+
+## Turns to face the player, so a change can be seen.
+func _show_figure() -> void:
+	_figure.mesh = LDrawLibrary.mesh_from(design.standing())
+	PartVisual.paint(_figure, Color.GRAY)
+	_figure.rotation.y = 0.0
+
+
+func _build_interface() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var bar := HBoxContainer.new()
+	bar.position = Vector2(16, 12)
+	layer.add_child(bar)
+	_name_box.placeholder_text = "Driver's name"
+	_name_box.max_length = 20
+	_name_box.custom_minimum_size.x = 260
+	_name_box.text_submitted.connect(func(_text: String) -> void: finish())
+	bar.add_child(_name_box)
+	var done := Button.new()
+	done.text = "Done"
+	done.pressed.connect(finish)
+	bar.add_child(done)
+	for control: Control in [_name_box, done, _message]:
+		control.add_theme_font_size_override("font_size", 24)
+	_message.position = Vector2(16, 68)
+	_message.add_theme_color_override("font_color", Color(0.1, 0.15, 0.25))
+	layer.add_child(_message)
+
+	_panel.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
+	_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	layer.add_child(_panel)
+	var tabs := TabContainer.new()
+	tabs.clip_tabs = false
+	tabs.tab_focus_mode = Control.FOCUS_NONE
+	tabs.use_hidden_tabs_for_min_size = true
+	tabs.theme = Garage.tray_theme()
+	_panel.add_child(tabs)
+
+	var ready_made := _add_pictures(_add_tab(tabs, "Drivers"))
+	for id in DirAccess.get_files_at(LDrawLibrary.DRIVERS):
+		var look := DriverDesign.read(id)
+		_add_picture(ready_made, PictureButton.of_text(look.name, look.standing()), start_from.bind(id))
+	var options: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(OPTIONS_PATH))
+	for group: String in options:
+		var tab := _add_tab(tabs, group)
+		if group != "Face":
+			_add_colours(tab, group if COLOURED_WITH.has(group) else "Head")
+		var pictures := _add_pictures(tab)
+		for option: Dictionary in options[group]:
+			var source := "1 %s 0 0 0 1 0 0 0 1 0 0 0 1 %s.dat" % [option.colour, option.id]
+			if option.has("extra"):
+				source += "\n1 %s 0 %s %s 1 0 0 0 1 0 0 0 1 %s.dat" % [option.extra.colour,
+						option.extra.y, option.extra.z, option.extra.id]
+			_add_picture(pictures, PictureButton.of_text(option.label, source), choose.bind(group, option))
+
+
+func _add_tab(tabs: TabContainer, title: String) -> VBoxContainer:
+	var tab := VBoxContainer.new()
+	tab.name = title
+	tabs.add_child(tab)
+	return tab
+
+
+func _add_pictures(tab: VBoxContainer) -> GridContainer:
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tab.add_child(scroll)
+	var pictures := GridContainer.new()
+	pictures.columns = 4
+	scroll.add_child(pictures)
+	return pictures
+
+
+func _add_picture(to: GridContainer, button: PictureButton, action: Callable) -> void:
+	button.pressed.connect(action)
+	to.add_child(button)
+
+
+func _add_colours(tab: VBoxContainer, piece: String) -> void:
+	var colours := HFlowContainer.new()
+	tab.add_child(colours)
+	for code in COLOURS:
+		colours.add_child(Garage.make_swatch(code, recolour.bind(piece, code)))

@@ -29,11 +29,18 @@ static var _catalogue: Dictionary
 static func catalogue() -> Dictionary:
 	if _catalogue.is_empty():
 		_catalogue = JSON.parse_string(FileAccess.get_file_as_string(CATALOGUE_PATH))
+		# Every driver shares one entry, apart from the name on the file's first line.
+		var driver: Dictionary = _catalogue["driver"]
+		_catalogue.erase("driver")
+		for file in DirAccess.get_files_at(LDrawLibrary.DRIVERS):
+			var title := FileAccess.get_file_as_string(LDrawLibrary.DRIVERS + file).get_slice("\n", 0)
+			_catalogue[file] = driver.merged({"label": title.trim_prefix("0 ")})
+		_catalogue[DriverDesign.player] = driver.merged({"label": "Driver"})
 	return _catalogue
 
 
 static func colour(code: String) -> Color:
-	return COLOURS.get(code, Color.GRAY)
+	return COLOURS[code] if COLOURS.has(code) else LDrawLibrary.colour(code)
 
 
 static func make_part(id: String, colour_code: String, placement: Transform3D) -> CarData.Part:
@@ -68,8 +75,10 @@ static func save_car(path: String, parts: Array[CarData.Part]) -> Error:
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
 		return FileAccess.get_open_error()
+	file.store_line("0 FILE " + path.get_file())
 	file.store_line("0 " + path.get_file().get_basename())
 	file.store_line("0 Name: " + path.get_file())
+	var drivers: PackedStringArray = []
 	for part in parts:
 		var p := part.placement
 		var numbers: Array[float] = [p.origin.x, p.origin.y, p.origin.z]
@@ -77,7 +86,13 @@ static func save_car(path: String, parts: Array[CarData.Part]) -> Error:
 			for column in 3:
 				numbers.append(p.basis[column][row])
 		var fields := numbers.map(func(n: float) -> String: return String.num(n, 4))
-		file.store_line("1 %s %s %s.dat" % [part.colour_code, " ".join(fields), part.id])
+		file.store_line("1 %s %s %s" % [part.colour_code, " ".join(fields), LDrawLibrary.file_name(part.id)])
+		if part.spec.role == "driver" and part.id not in drivers:
+			drivers.append(part.id)
+	# Other LDraw programs do not have the drivers, so the car file carries them.
+	for id in drivers:
+		file.store_line("0 FILE " + id)
+		file.store_string(LDrawLibrary.text(id))
 	return OK
 
 
@@ -94,6 +109,8 @@ static func load_car(path: String) -> CarData:
 	while not file.eof_reached():
 		var fields := file.get_line().replace("\t", " ").strip_edges().split(" ", false)
 		line_number += 1
+		if line_number > 1 and fields.size() > 1 and fields[0] == "0" and fields[1] == "FILE":
+			break
 		if fields.is_empty() or fields[0] != "1":
 			continue
 		var where := "%s line %d" % [path, line_number]

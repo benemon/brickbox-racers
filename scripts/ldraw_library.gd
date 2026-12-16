@@ -4,6 +4,8 @@ extends RefCounted
 ## library while the game runs.
 
 const ROOT := "res://ldraw/"
+## Ready-made minifigures, each an LDraw model of library parts.
+const DRIVERS := "res://drivers/"
 ## The colour code meaning "whatever colour the part is".
 const PART_COLOUR := "16"
 
@@ -18,6 +20,7 @@ class Model:
 
 static var _models: Dictionary[String, Model] = {}
 static var _meshes: Dictionary[String, ArrayMesh] = {}
+static var _colours: Dictionary[String, Color] = {}
 
 
 static func is_installed() -> bool:
@@ -25,7 +28,22 @@ static func is_installed() -> bool:
 
 
 static func model(id: String) -> Model:
-	return _read(id + ".dat")
+	return _read(file_name(id))
+
+
+static func file_name(id: String) -> String:
+	return id if id.ends_with(".ldr") else id + ".dat"
+
+
+## A colour from the library's own table, for codes the catalogue does not use.
+static func colour(code: String) -> Color:
+	if _colours.is_empty():
+		for line in FileAccess.get_file_as_string(ROOT + "LDConfig.ldr").split("\n"):
+			var fields := line.strip_edges().split(" ", false)
+			if fields.size() > 6 and fields[1] == "!COLOUR":
+				var alpha := fields.find("ALPHA")
+				_colours[fields[4]] = Color(Color(fields[6]), 1.0 if alpha < 0 else fields[alpha + 1].to_int() / 255.0)
+	return _colours.get(code, Color.GRAY)
 
 
 ## The mesh for a part in Godot axes and metres, or null if the library lacks it.
@@ -36,6 +54,17 @@ static func mesh(id: String) -> ArrayMesh:
 		if _meshes[id] == null:
 			push_warning("No LDraw model for part '%s' in %s, drawing a box" % [id, ROOT])
 	return _meshes[id]
+
+
+## The mesh for LDraw text that is not a library part.
+static func mesh_from(source: String) -> ArrayMesh:
+	return _build(_parse(source))
+
+
+## Reads a file again next time, after it has changed.
+static func forget(id: String) -> void:
+	_models.erase(file_name(id))
+	_meshes.erase(id)
 
 
 static func _build(source: Model) -> ArrayMesh:
@@ -59,11 +88,16 @@ static func _build(source: Model) -> ArrayMesh:
 	return built
 
 
-static func _read(file_name: String) -> Model:
-	if _models.has(file_name):
-		return _models[file_name]
+static func _read(file: String) -> Model:
+	if _models.has(file):
+		return _models[file]
+	_models[file] = _parse(text(file))
+	return _models[file]
+
+
+static func _parse(source: String) -> Model:
 	var result := Model.new()
-	for line in _text(file_name).split("\n"):
+	for line in source.split("\n"):
 		var fields := line.replace("\t", " ").strip_edges().split(" ", false)
 		if fields.is_empty():
 			continue
@@ -84,7 +118,6 @@ static func _read(file_name: String) -> Model:
 			"4":
 				_add(result, fields[1], [_point(fields, 2), _point(fields, 5), _point(fields, 8),
 						_point(fields, 2), _point(fields, 8), _point(fields, 11)])
-	_models[file_name] = result
 	return result
 
 
@@ -94,10 +127,10 @@ static func _add(to: Model, code: String, triangles: PackedVector3Array) -> void
 	to.triangles[code].append_array(triangles)
 
 
-static func _text(file_name: String) -> String:
-	for folder: String in ["parts/", "p/"]:
-		if FileAccess.file_exists(ROOT + folder + file_name):
-			return FileAccess.get_file_as_string(ROOT + folder + file_name)
+static func text(file: String) -> String:
+	for folder: String in [ROOT + "parts/", ROOT + "p/", DRIVERS, DriverDesign.FOLDER]:
+		if FileAccess.file_exists(folder + file):
+			return FileAccess.get_file_as_string(folder + file)
 	return ""
 
 

@@ -10,7 +10,6 @@ const ORBIT_PER_PIXEL := 0.008
 const RISE_PER_SWIPE := 0.06
 const RISE_PER_NOTCH := 0.2
 const ZOOM_STEP := 1.1
-const ICON_SIZE := 118
 const TRAY_FONT_SIZE := 19
 const LABEL_FONT_SIZE := 20
 ## How far the pointer moves, in pixels, before a press counts as a drag.
@@ -42,12 +41,16 @@ var _message := Label.new()
 var _report := Label.new()
 var _open_menu := MenuButton.new()
 var _tray := PanelContainer.new()
+var _driver_view := VBoxContainer.new()
 
 @onready var _camera: Camera3D = $Camera
 
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(CARS_FOLDER)
+	if LDrawLibrary.is_installed() and not DriverDesign.player_exists():
+		get_tree().change_scene_to_file.call_deferred("res://scenes/driver_maker.tscn")
+		return
 	_build_interface()
 	if car_path.is_empty():
 		_start_new()
@@ -120,8 +123,14 @@ func _is_over_tray(point: Vector2) -> bool:
 
 
 ## Picks a new part from the tray. Anything already in hand goes back in the box.
+## There is one driver, so taking them when they are in the car moves them.
 func take(id: String) -> void:
 	_drop()
+	if id == DriverDesign.player:
+		for part in build.parts:
+			if part.spec.role == "driver":
+				_pick_up(part)
+				return
 	var colour: String = LdrLoader.catalogue()[id].get("colour", _colour)
 	held = [LdrLoader.make_part(id, colour, Transform3D.IDENTITY)]
 	_show_held()
@@ -133,19 +142,40 @@ func click() -> void:
 	if held.is_empty():
 		var part: CarData.Part = _under_pointer()[0]
 		if part:
-			_history.append(build.parts.duplicate())
-			held = build.lift(part)
-			held.erase(part)
-			held.push_front(part)
-			_held_is_from_car = true
-			_show_placed()
-			_show_held()
+			_pick_up(part)
 	elif _spot != null:
 		if not _held_is_from_car:
 			_history.append(build.parts.duplicate())
 		build.parts.append_array(Build.moved(held, _spot))
 		_show_placed()
 		_drop()
+
+
+func _pick_up(part: CarData.Part) -> void:
+	_history.append(build.parts.duplicate())
+	held = build.lift(part)
+	held.erase(part)
+	held.push_front(part)
+	_held_is_from_car = true
+	_show_placed()
+	_show_held()
+
+
+## Makes sure the driver is in the car, taking the first free seat if not. Says why
+## if they cannot be.
+func _seat_driver() -> bool:
+	if build.parts.any(func(part: CarData.Part) -> bool: return part.spec.role == "driver"):
+		return true
+	var seats := build.parts.filter(func(part: CarData.Part) -> bool: return part.spec.role == "seat")
+	for seat: CarData.Part in seats:
+		var driver := LdrLoader.make_part(DriverDesign.player, "16", seat.placement)
+		if build.can_add([driver]):
+			_history.append(build.parts.duplicate())
+			build.parts.append(driver)
+			_show_placed()
+			return true
+	_message.text = "No seat" if seats.is_empty() else "No room for the driver"
+	return false
 
 
 func undo() -> void:
@@ -179,9 +209,11 @@ func save() -> bool:
 
 
 func _race() -> void:
-	if build.parts.is_empty() and held.is_empty():
+	if _held_is_from_car:
+		undo()
+	if build.parts.is_empty():
 		_message.text = "No parts"
-	elif save():
+	elif _seat_driver() and save():
 		get_tree().change_scene_to_file("res://scenes/main.tscn")
 
 
@@ -198,7 +230,20 @@ func _open(path: String) -> void:
 		# Work on a copy, under a new name.
 		car_path = ""
 		_name_box.text = _unused_name(_name_box.text)
-	_set_parts(LdrLoader.load_car(path).parts)
+	_set_parts(_with_own_driver(LdrLoader.load_car(path).parts))
+
+
+## The player drives every car they open, in place of whoever was in it.
+func _with_own_driver(parts: Array[CarData.Part]) -> Array[CarData.Part]:
+	var result: Array[CarData.Part] = []
+	var is_driven := false
+	for part in parts:
+		if part.spec.role != "driver":
+			result.append(part)
+		elif not is_driven:
+			result.append(LdrLoader.make_part(DriverDesign.player, "16", part.placement))
+			is_driven = true
+	return result
 
 
 func _unused_name(base: String) -> String:
@@ -267,7 +312,9 @@ func _aim() -> void:
 	elif target[0] == null:
 		_spot = null
 	else:
-		_spot = build.find_spot(held, held[0], target[1])
+		_spot = _seat_under(target[0])
+		if _spot == null:
+			_spot = build.find_spot(held, held[0], target[1])
 	var move: Transform3D
 	if _spot != null:
 		move = _spot
@@ -278,12 +325,22 @@ func _aim() -> void:
 		visual.transparency = 0.0 if _spot != null else 0.6
 
 
+## The move that sits a held driver in the seat pointed at, or null. The nearest
+## clips are often the studs beside the seat.
+func _seat_under(part: CarData.Part) -> Variant:
+	if held[0].spec.role != "driver" or part.spec.role != "seat":
+		return null
+	var move := part.placement * held[0].placement.affine_inverse()
+	return move if build.can_add(Build.moved(held, move)) else null
+
+
 func _show_held() -> void:
 	_fill($Held, held)
 	_aim()
 
 
 func _show_placed() -> void:
+	_message.text = ""
 	_fill($Placed, build.parts)
 	var box := _car_bounds()
 	$Front.transform = Transform3D(Basis(Vector3.RIGHT, -PI / 2),
@@ -322,6 +379,8 @@ func _show_report() -> void:
 		lines.append("No engine")
 	if car.wheels.is_empty():
 		lines.append("No wheels")
+	if not car.parts.any(func(part: CarData.Part) -> bool: return part.spec.role in ["seat", "driver"]):
+		lines.append("No seat")
 	_report.text = "" if build.parts.is_empty() else "\n".join(lines)
 
 
@@ -404,28 +463,32 @@ func _build_interface() -> void:
 	_tray.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
 	_tray.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	layer.add_child(_tray)
+	var views := TabContainer.new()
+	views.tab_focus_mode = Control.FOCUS_NONE
+	views.use_hidden_tabs_for_min_size = true
+	views.theme = tray_theme()
+	_tray.add_child(views)
 	var column := VBoxContainer.new()
-	_tray.add_child(column)
+	column.name = "Parts"
+	views.add_child(column)
+	_driver_view.name = "Driver"
+	views.add_child(_driver_view)
+	if DriverDesign.player_exists():
+		_show_driver()
 	var colours := HBoxContainer.new()
 	column.add_child(colours)
 	for code in SWATCHES:
-		var swatch := ColorRect.new()
-		swatch.color = LdrLoader.colour(code)
-		swatch.custom_minimum_size = Vector2(44, 44)
-		swatch.gui_input.connect(func(event: InputEvent) -> void:
-			if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-				_set_colour(code))
-		colours.add_child(swatch)
+		colours.add_child(make_swatch(code, _set_colour.bind(code)))
 	var tabs := TabContainer.new()
 	tabs.clip_tabs = false
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	tabs.tab_focus_mode = Control.FOCUS_NONE
-	tabs.theme = _tray_theme()
 	column.add_child(tabs)
 	for id: String in LdrLoader.catalogue():
 		var spec: Dictionary = LdrLoader.catalogue()[id]
-		# Axle-hole wheels need a Technic axle, which is not in the catalogue.
-		if spec.get("mount") == "technic_axle":
+		# Axle-hole wheels need a Technic axle, which is not in the catalogue. The
+		# driver has a view of their own.
+		if spec.get("mount") == "technic_axle" or spec.role == "driver":
 			continue
 		_add_tray_part(_tray_row(tabs, spec.group, spec.get("row", "")), id)
 
@@ -456,19 +519,29 @@ func _tray_row(tabs: TabContainer, group: String, size: String) -> HFlowContaine
 	return row
 
 
+static func make_swatch(code: String, action: Callable) -> ColorRect:
+	var swatch := ColorRect.new()
+	swatch.color = LdrLoader.colour(code)
+	swatch.custom_minimum_size = Vector2(44, 44)
+	swatch.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			action.call())
+	return swatch
+
+
 ## Light buttons, so black tyres show up.
-func _tray_theme() -> Theme:
-	var tray_theme := Theme.new()
-	tray_theme.default_font_size = TRAY_FONT_SIZE
+static func tray_theme() -> Theme:
+	var result := Theme.new()
+	result.default_font_size = TRAY_FONT_SIZE
 	for state: String in ["normal", "hover", "pressed"]:
 		var box := StyleBoxFlat.new()
 		box.bg_color = Color(0.78, 0.84, 0.9) if state == "normal" else Color(0.93, 0.96, 1.0)
 		box.set_corner_radius_all(4)
 		box.set_content_margin_all(4)
-		tray_theme.set_stylebox(state, "Button", box)
-		tray_theme.set_color("font_%scolor" % ("" if state == "normal" else state + "_"), "Button",
+		result.set_stylebox(state, "Button", box)
+		result.set_color("font_%scolor" % ("" if state == "normal" else state + "_"), "Button",
 				Color(0.1, 0.15, 0.25))
-	return tray_theme
+	return result
 
 
 func _add_button(to: Control, text: String, action: Callable) -> void:
@@ -482,38 +555,29 @@ func _add_button(to: Control, text: String, action: Callable) -> void:
 func _add_tray_part(tray: Control, id: String) -> void:
 	var spec: Dictionary = LdrLoader.catalogue()[id]
 	var part := LdrLoader.make_part(id, spec.get("colour", "71"), Transform3D.IDENTITY)
-	var viewport := SubViewport.new()
-	viewport.size = Vector2i.ONE * ICON_SIZE * 2
-	viewport.own_world_3d = true
-	viewport.transparent_bg = true
-	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
-	viewport.add_child(PartVisual.new(part))
-	var light := DirectionalLight3D.new()
-	light.rotation = Vector3(-0.9, 0.2, 0)
-	viewport.add_child(light)
-	var camera := Camera3D.new()
-	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = _icon_span(spec) * LdrLoader.METRES_PER_LDU
-	viewport.add_child(camera)
-	camera.look_at_from_position(part.centre + Vector3(2, 2, 3), part.centre)
-	add_child(viewport)
-
-	var button := Button.new()
-	button.icon = viewport.get_texture()
-	button.expand_icon = true
-	button.text = spec.label
+	var caption: String = spec.label
 	if spec.has("engine_power"):
-		button.text += "\n%d kW" % (spec.engine_power / 1000.0)
+		caption += "\n%d kW" % (spec.engine_power / 1000.0)
 	if spec.has("thrust"):
-		button.text += "\n%d kN" % (spec.thrust / 1000.0)
-	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-	button.add_theme_font_size_override("font_size", 17)
-	button.custom_minimum_size = Vector2(ICON_SIZE, ICON_SIZE + 16)
+		caption += "\n%d kN" % (spec.thrust / 1000.0)
+	var button := PictureButton.new(caption, PartVisual.new(part), part.centre, Vector3(2, 2, 3),
+			_icon_span(spec) * LdrLoader.METRES_PER_LDU)
 	button.tooltip_text = spec.name
-	button.focus_mode = Control.FOCUS_NONE
 	button.button_down.connect(take.bind(id))
 	tray.add_child(button)
+
+
+func _show_driver() -> void:
+	var driver := DriverDesign.read(DriverDesign.player)
+	var row := HBoxContainer.new()
+	_driver_view.add_child(row)
+	var picture := PictureButton.of_text(driver.name, driver.standing())
+	picture.custom_minimum_size *= 2.0
+	picture.button_down.connect(take.bind(DriverDesign.player))
+	row.add_child(picture)
+	_add_button(_driver_view, "Change driver", func() -> void:
+		if save():
+			get_tree().change_scene_to_file("res://scenes/driver_maker.tscn"))
 
 
 ## How much a tray picture shows, in LDU. Wheels share one scale, and so do tyres,

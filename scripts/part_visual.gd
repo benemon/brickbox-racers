@@ -13,16 +13,21 @@ func _init(part: CarData.Part) -> void:
 		box.size = part.size
 		mesh = box
 		transform.origin = part.centre
-		material_override = _material(part, part.colour)
+		material_override = _material(part.colour, false)
 		return
-	for i in mesh.get_surface_count():
-		var code: String = (mesh as ArrayMesh).surface_get_name(i)
-		var colour := part.colour if code == LDrawLibrary.PART_COLOUR else LdrLoader.colour(code)
-		set_surface_override_material(i, _material(part, colour))
+	paint(self, part.colour, part.spec.role == "tyre")
 
 
-static func _material(part: CarData.Part, colour: Color) -> StandardMaterial3D:
-	var is_rubber: bool = part.spec.role == "tyre"
+## Colours a model from the LDraw library. Surfaces with no colour of their own
+## take the one given.
+static func paint(visual: MeshInstance3D, colour: Color, is_rubber := false) -> void:
+	for i in visual.mesh.get_surface_count():
+		var code: String = (visual.mesh as ArrayMesh).surface_get_name(i)
+		visual.set_surface_override_material(i,
+				_material(colour if code == LDrawLibrary.PART_COLOUR else LdrLoader.colour(code), is_rubber))
+
+
+static func _material(colour: Color, is_rubber: bool) -> StandardMaterial3D:
 	var key := "%s %s" % [colour.to_html(), is_rubber]
 	if _materials.has(key):
 		return _materials[key]

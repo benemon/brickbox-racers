@@ -9,6 +9,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	DriverDesign.player = "check driver.ldr"
 	await process_frame
 	var bad := LdrLoader.load_car("res://tests/bad_lines.ldr")
 	_check("faulty lines warn and are skipped", bad.parts.size() == 3 and bad.warnings.size() == 4)
@@ -18,6 +19,9 @@ func _run() -> void:
 	var missing := LdrLoader.load_car("res://cars/no_such_car.ldr")
 	_check("missing file warns", missing.warnings.size() == 1)
 
+	if LDrawLibrary.is_installed():
+		_check_drivers()
+		await _check_driver_maker()
 	_check_models()
 	_check_laps()
 	await _check_driven_lap()
@@ -38,6 +42,7 @@ func _run() -> void:
 	_check("jet turned round pushes the car backwards", await _jet_speed(PI) < -5.0)
 	_check("one engine keeps the tall car level", await _least_upright(1) > 0.97)
 	_check("four engines lift the tall car's nose", await _least_upright(4) < 0.95)
+	DirAccess.remove_absolute(DriverDesign.FOLDER + DriverDesign.player)
 	quit(1 if _failed else 0)
 
 
@@ -168,6 +173,100 @@ func _wait(seconds: float) -> void:
 func _check(what: String, ok: bool) -> void:
 	print("%s: %s" % ["PASS" if ok else "FAIL", what])
 	_failed = _failed or not ok
+
+
+func _check_drivers() -> void:
+	var ready_made := DirAccess.get_files_at(LDrawLibrary.DRIVERS)
+	_check("there are ten ready-made drivers", ready_made.size() == 10)
+	var used: PackedStringArray = []
+	for id in ready_made:
+		for line in LDrawLibrary.text(id).split("\n"):
+			if line.begins_with("1 "):
+				used.append(line.get_slice(" ", 14).trim_suffix(".dat"))
+	var options: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DriverMaker.OPTIONS_PATH))
+	for group: String in options:
+		for option: Dictionary in options[group]:
+			used.append(option.id)
+			if option.has("extra"):
+				used.append(option.extra.id)
+	var unknown := Array(used).filter(
+			func(id: String) -> bool: return LDrawLibrary.model(id).triangles.is_empty())
+	_check("drivers are made only of library parts %s" % [unknown], unknown.is_empty() and used.size() > 100)
+
+	for id in ready_made:
+		var design := DriverDesign.read(id)
+		var whole := DriverDesign.PIECES.keys().all(
+				func(piece: String) -> bool: return not design.part_of(piece).is_empty())
+		_check("%s has every piece, and yellow hands" % id, whole and not design.part_of("Head").is_empty()
+				and design.part_of("Hands")[1] == "14")
+	var pilot := DriverDesign.read("mystery.ldr")
+	_check("drivers stand when shown and sit in the car",
+			LDrawLibrary.mesh_from(pilot.standing()).get_aabb().size.y
+			> LDrawLibrary.mesh_from(pilot.text()).get_aabb().size.y * 1.2)
+	pilot.wear("87995", "5")
+	_check("hair replaces a helmet and its visor", pilot.part_of("Head") == PackedStringArray(["87995", "5"])
+			and not pilot.text().contains("30124b") and not pilot.text().contains("2447b"))
+	pilot.wear("30124b", "15", {"id": "2447b", "colour": "0", "y": 8.0, "z": 0.7})
+	pilot.recolour("Head", "4")
+	_check("a helmet's colour leaves its visor alone", pilot.part_of("Head")[1] == "4"
+			and pilot.text().contains("1 0 0 -69.0 8.7 1 0 0 0 1 0 0 0 1 2447b.dat"))
+
+	var low := LdrLoader.load_car("res://cars/low_light.ldr")
+	var empty := low.parts.duplicate()
+	empty.pop_back()
+	var without := LdrLoader.make_car("", empty)
+	_check("a driver adds only mass", is_equal_approx(low.mass - without.mass, 32.0)
+			and low.centre_of_gravity.y > without.centre_of_gravity.y and low.engine_power == without.engine_power)
+
+
+## The first start, with a driver of its own so the player's is left alone.
+func _check_driver_maker() -> void:
+	DirAccess.remove_absolute(DriverDesign.FOLDER + DriverDesign.player)
+	change_scene_to_file("res://scenes/garage.tscn")
+	await _wait(0.1)
+	_check("the first start makes a driver", current_scene is DriverMaker)
+	if not current_scene is DriverMaker:
+		return
+	var maker: DriverMaker = current_scene
+	maker._name_box.text = " "
+	maker.finish()
+	_check("a driver needs a name", not DriverDesign.player_exists() and maker._message.text == "No name")
+	var options: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DriverMaker.OPTIONS_PATH))
+	maker.choose("Hair", options.Hair[1])
+	maker.recolour("Head", "5")
+	maker.choose("Hair", options.Hair[9])
+	_check("a new hair style keeps the colour", maker.design.part_of("Head") == PackedStringArray(["87995", "5"]))
+	maker.choose("Hair", options.Hair[0])
+	_check("a bald driver has a bare head", maker.design.part_of("Head").is_empty()
+			and not maker.design.part_of("Face").is_empty())
+	maker.recolour("Head", "5")
+	maker.choose("Hair", options.Hair[9])
+	_check("hair grows back in its own colour", maker.design.part_of("Head") == PackedStringArray(["87995", "0"]))
+	maker.choose("Hats", options.Hats[0])
+	_check("a hat replaces hair, in its own colour",
+			maker.design.part_of("Head") == PackedStringArray(["30124b", "4"]))
+	maker.choose("Body", options.Body[4])
+	_check("arms match a new body", maker.design.part_of("Left arm")[1] == options.Body[4].colour)
+	maker.recolour("Body", "25")
+	_check("arms match a new body colour", maker.design.part_of("Left arm")[1] == "25")
+	maker.choose("Legs", options.Legs[2])
+	maker.recolour("Legs", "1")
+	_check("printed legs go on, in one colour", maker.design.part_of("Hips") == PackedStringArray(["3815bpy5", "1"])
+			and maker.design.part_of("Right leg") == PackedStringArray(["3816cpy5", "1"])
+			and maker.design.part_of("Left leg") == PackedStringArray(["3817cpy5", "1"]))
+	_check("printed legs still sit down", LDrawLibrary.mesh_from(maker.design.text()).get_aabb().size.y * 1.2
+			< LDrawLibrary.mesh_from(maker.design.standing()).get_aabb().size.y)
+	maker._name_box.text = "Check"
+	maker.finish()
+	await _wait(0.1)
+	_check("a finished driver goes to the garage", current_scene is Garage)
+	var saved := DriverDesign.read(DriverDesign.player)
+	_check("the driver is kept", saved.name == "Check"
+			and saved.part_of("Head")[0] == "30124b" and saved.part_of("Body")[0] == "973p1h")
+	change_scene_to_file("res://scenes/driver_maker.tscn")
+	await _wait(0.1)
+	_check("changing a driver starts from how they are",
+			current_scene.design.text() == saved.text() and current_scene._name_box.text == "Check")
 
 
 func _check_laps() -> void:
@@ -398,16 +497,31 @@ func _check_garage() -> void:
 	var on_tray := garage._tray.get_global_rect().get_center()
 	await _drag(on_engine, on_tray)
 	_check("dragging a part to the tray bins it", garage.held.is_empty() and garage.build.parts.size() == 11)
-	await _drag(_tray_button(garage, "Small\n16 kW"), _on_screen(garage, Vector3(0, -8, 50)))
+	await _drag(await _tray_button(garage, "Small\n16 kW"), _on_screen(garage, Vector3(0, -8, 50)))
 	_check("dragging a part from the tray clips it on",
 			garage.held.is_empty() and garage.build.parts.size() == 12)
 	_check("handling parts leaves the camera alone", garage._camera.global_transform.is_equal_approx(view))
 
 	garage._name_box.text = "check car"
 	garage._race()
+	await process_frame
+	_check("a car without a seat cannot race", current_scene == garage and garage._message.text == "No seat")
+	var width := garage._tray.size.x
+	for at: Vector3 in [Vector3(0, 0, -70), Vector3(0, 0, 10)]:
+		await _drag(await _tray_button(garage, "Seat"), _on_screen(garage, at))
+	_check("two seats clip on", garage.build.parts.size() == 14)
+	var seats := garage.build.parts.slice(12)
+	_check("Race! puts the driver in the first free seat", garage._seat_driver()
+			and _driver_places(garage) == [seats[0].placement])
+	garage._seat_driver()
+	_check("a driver already in the car stays put", garage.build.parts.size() == 15)
+	await _drag(await _tray_button(garage, "Check"), _on_screen(garage, seats[1].placement * Vector3(0, -36, 22)))
+	_check("the panel is the same width for the driver", garage._tray.size.x == width)
+	_check("dragging the driver to another seat moves them", _driver_places(garage) == [seats[1].placement])
+	garage._race()
 	await _wait(1.0)
 	var car: Car = current_scene.car
-	_check("race loads the garage's car", car.data.parts.size() == 12 and car.data.wheels.size() == 4
+	_check("race loads the garage's car", car.data.parts.size() == 15 and car.data.wheels.size() == 4
 			and car.data.warnings.is_empty())
 	Input.action_press("accelerate")
 	await _wait(2.0)
@@ -416,7 +530,14 @@ func _check_garage() -> void:
 	await _check_chase_camera(current_scene)
 	_press("to_garage")
 	await _wait(0.1)
-	_check("garage reopens the same car", current_scene is Garage and current_scene.build.parts.size() == 12)
+	_check("garage reopens the same car", current_scene is Garage and current_scene.build.parts.size() == 15
+			and _driver_places(current_scene) == [seats[1].placement])
+	_check("a saved car carries its driver's model",
+			FileAccess.get_file_as_string(path).contains("0 FILE " + DriverDesign.player))
+	current_scene._open("res://cars/low_light.ldr")
+	_check("the player takes over an opened car",
+			current_scene.build.parts.back().id == DriverDesign.player and _driver_places(current_scene).size() == 1)
+	_check_seat_under_pointer(current_scene)
 	current_scene._start_new()
 	current_scene.build.parts.append(LdrLoader.make_part("3001", "4", Transform3D.IDENTITY))
 	current_scene._name_box.text = "check car"
@@ -426,6 +547,26 @@ func _check_garage() -> void:
 
 	unload_current_scene()
 	await process_frame
+
+
+## From behind, the studs past the seat are nearer to where this points.
+func _check_seat_under_pointer(garage: Garage) -> void:
+	garage._set_parts([LdrLoader.make_part("3034", "4", Transform3D(Basis(Vector3.UP, PI / 2), Vector3.ZERO)),
+			LdrLoader.make_part("4079", "71", Transform3D(Basis.IDENTITY, Vector3(0, -8, 0)))])
+	garage.take(DriverDesign.player)
+	garage._yaw = 2.6
+	garage._pitch = 0.3
+	garage._place_camera()
+	garage._pointer = _on_screen(garage, Vector3(0, -8, 0))
+	garage._aim()
+	garage.click()
+	_check("pointing at a seat sits the driver in it",
+			_driver_places(garage) == [garage.build.parts[1].placement])
+
+
+func _driver_places(garage: Garage) -> Array:
+	return garage.build.parts.filter(func(part: CarData.Part) -> bool: return part.spec.role == "driver"
+			).map(func(part: CarData.Part) -> Transform3D: return part.placement)
 
 
 func _check_chase_camera(world: Node3D) -> void:
@@ -498,10 +639,12 @@ func _on_screen(garage: Garage, at: Vector3) -> Vector2:
 func _tray_button(garage: Garage, label: String) -> Vector2:
 	for button: Button in garage._tray.find_children("*", "Button", true, false):
 		if button.text == label:
-			var tabs: TabContainer = garage._tray.find_children("*", "TabContainer", true, false)[0]
-			for i in tabs.get_tab_count():
-				if tabs.get_tab_control(i).is_ancestor_of(button):
-					tabs.current_tab = i
+			for tabs: TabContainer in garage._tray.find_children("*", "TabContainer", true, false):
+				for i in tabs.get_tab_count():
+					if tabs.get_tab_control(i).is_ancestor_of(button):
+						tabs.current_tab = i
+			await process_frame
+			await process_frame
 			return button.get_global_rect().get_center()
 	return Vector2.ZERO
 
