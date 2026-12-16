@@ -36,6 +36,8 @@ var mass := 0.0
 var centre_of_gravity := Vector3.ZERO
 ## Watts.
 var engine_power := 0.0
+## Newtons, from jets.
+var thrust := 0.0
 ## Litres.
 var fuel_capacity := 0.0
 var warnings: PackedStringArray = []

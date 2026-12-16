@@ -38,11 +38,9 @@ static func clips(part: CarData.Part) -> Clips:
 	else:
 		_find_studs(part, found)
 	if spec.has("pin"):
-		var at := Vector3(spec.pin_at[0], spec.pin_at[1], spec.pin_at[2])
-		# A wheel's outer face is its -Z side, so turn that away from the plate.
-		found.gives[spec.pin] = [
-			Transform3D(Basis(Vector3.UP, -PI / 2), at),
-			Transform3D(Basis(Vector3.UP, PI / 2), at * Vector3(-1, 1, 1))]
+		found.gives[spec.pin] = spec.pins.map(func(pin: Array) -> Transform3D:
+			# A wheel's outer face is its -Z side, so turn that away from the part.
+			return Transform3D(Basis(Vector3.UP, atan2(-pin[0], -pin[2])), Vector3(pin[0], pin[1], pin[2])))
 	_clips[part.id] = found
 	return found
 

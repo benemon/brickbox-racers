@@ -22,9 +22,8 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	_label.text = "%s\n%d kg, centre of gravity %.2f m up\n%d km/h\n\nWASD to drive, Esc for the garage" % [
-		car.data.name, car.mass, car.ride_height(),
-		absf(car.forward_speed()) * 3.6]
+	_label.text = "%s\n%d km/h\n\nWASD: drive\nEsc: garage" % [
+		car.data.name, absf(car.forward_speed()) * 3.6]
 
 
 func _unhandled_input(event: InputEvent) -> void:

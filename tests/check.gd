@@ -31,6 +31,10 @@ func _run() -> void:
 	_check("balloon tyres corner harder on rough ground", offroad.rough_cornering > low.rough_cornering * 1.2)
 	_check("tall car is slower to 30 km/h", tall.time > low.time * 2.0)
 	_check("tall car rolls more", tall.roll > low.roll * 1.5)
+	_check("jet pushes the car with no drive to the wheels", await _jet_speed(0.0) > 5.0)
+	_check("jet turned round pushes the car backwards", await _jet_speed(PI) < -5.0)
+	_check("one engine keeps the tall car level", await _least_upright(1) > 0.97)
+	_check("four engines lift the tall car's nose", await _least_upright(4) < 0.95)
 	quit(1 if _failed else 0)
 
 
@@ -77,6 +81,53 @@ func _measure(path: String) -> Dictionary:
 	world.queue_free()
 	await process_frame
 	return {"time": time, "rough_cornering": rough_cornering, "roll": roll, "top": top}
+
+
+## Forward speed after 3 seconds with a jet in place of the engine.
+func _jet_speed(turned: float) -> float:
+	var world: Node3D = load("res://scenes/main.tscn").instantiate()
+	root.add_child(world)
+	var parts := LdrLoader.load_car("res://cars/low_light.ldr").parts.filter(
+			func(part: CarData.Part) -> bool: return part.spec.role != "engine")
+	parts.append(LdrLoader.make_part("4229", "72", Transform3D(Basis(Vector3.UP, turned), Vector3(0, -80, 0))))
+	var car := Car.new(LdrLoader.make_car("jet", parts))
+	world.car.queue_free()
+	world.car = car
+	world.add_child(car)
+	world.get_node("Camera").target = car
+	car.place(Vector3(30, 0, -10), Vector3.BACK)
+	await _wait(1.0)
+	Input.action_press("accelerate")
+	await _wait(3.0)
+	Input.action_release("accelerate")
+	var speed := car.forward_speed() if car.engine_force == 0.0 else 0.0
+	world.queue_free()
+	return speed
+
+
+## Upright is 1, on its side is 0.
+func _least_upright(count: int) -> float:
+	var world: Node3D = load("res://scenes/main.tscn").instantiate()
+	root.add_child(world)
+	var parts := LdrLoader.load_car("res://cars/tall_heavy.ldr").parts
+	for i in count - 1:
+		parts.append(LdrLoader.make_part("2877", "72",
+				Transform3D(Basis.IDENTITY, Vector3(0, -184 - 24 * i, 20))))
+	var car := Car.new(LdrLoader.make_car("tall_heavy", parts))
+	world.car.queue_free()
+	world.car = car
+	world.add_child(car)
+	world.get_node("Camera").target = car
+	car.place(Vector3(30, 0, -10), Vector3.BACK)
+	await _wait(1.0)
+	Input.action_press("accelerate")
+	var upright := 1.0
+	for i in 300:
+		await physics_frame
+		upright = minf(upright, car.global_basis.y.y)
+	Input.action_release("accelerate")
+	world.queue_free()
+	return upright
 
 
 ## Leaves the throttle held down.
@@ -161,6 +212,27 @@ func _check_clipping() -> void:
 	_check("2 x 8 plate has nothing to clip to on a tyre", not _finds_spot("18977", "3034"))
 	_check("small tyre fits a small wheel only",
 			_finds_spot("4624", "59895") and not _finds_spot("66727", "59895"))
+	var one := LdrLoader.make_part("2877", "72", Transform3D.IDENTITY)
+	var two := LdrLoader.make_part("2877", "72", Transform3D(Basis.IDENTITY, Vector3(0, -24, 0)))
+	_check("engines clip together and add their power", _joins("2877", "2877", Vector3(0, -24, 0))
+			and LdrLoader.make_car("", [one, two]).engine_power == 2.0 * one.spec.engine_power)
+	_check("big and vintage engines clip onto a brick",
+			_joins("3001", "50943", Vector3(0, -32, 0)) and _joins("3001", "30147", Vector3(0, -48, 10)))
+	_check("jet engine clips under a plate", _joins("3020", "4229", Vector3(0, 8, 0)))
+	_check("single axles hold a wheel", _joins("2458", "66727", Vector3(0, 10, -22))
+			and _joins("21445", "4624", Vector3(0, 5, -21)))
+	_check("single axle has no pin on its other side", not _joins("2458", "66727", Vector3(0, 10, 22)))
+	var one_sided := Build.new()
+	one_sided.parts = [LdrLoader.make_part("3034", "4", Transform3D.IDENTITY)]
+	for side: float in [-1.0, 1.0]:
+		var outwards := Basis(Vector3.UP, -side * PI / 2)
+		for add: Array in [["2458", Vector3(side * 70, 8, 0)], ["66727", Vector3(side * 92, 18, 0)],
+				["18977", Vector3(side * 98, 18, 0)]]:
+			var part := LdrLoader.make_part(add[0], "4", Transform3D(outwards, add[1]))
+			if one_sided.can_add([part]):
+				one_sided.parts.append(part)
+	_check("single axles under a plate give two driving wheels",
+			one_sided.parts.size() == 7 and LdrLoader.make_car("", one_sided.parts).wheels.size() == 2)
 	_check("small pin holds a small wheel only",
 			_finds_spot("4600", "4624") and not _finds_spot("4600", "66727"))
 
@@ -234,7 +306,7 @@ func _check_garage() -> void:
 	var on_tray := garage._tray.get_global_rect().get_center()
 	await _drag(on_engine, on_tray)
 	_check("dragging a part to the tray bins it", garage.held.is_empty() and garage.build.parts.size() == 11)
-	await _drag(_tray_button(garage, "Engine"), _on_screen(garage, Vector3(0, -8, 50)))
+	await _drag(_tray_button(garage, "Small\n16 kW"), _on_screen(garage, Vector3(0, -8, 50)))
 	_check("dragging a part from the tray clips it on",
 			garage.held.is_empty() and garage.build.parts.size() == 12)
 	_check("handling parts leaves the camera alone", garage._camera.global_transform.is_equal_approx(view))
@@ -249,6 +321,7 @@ func _check_garage() -> void:
 	await _wait(2.0)
 	_check("built car drives", car.forward_speed() > 3.0)
 	Input.action_release("accelerate")
+	await _check_chase_camera(current_scene)
 	_press("to_garage")
 	await _wait(0.1)
 	_check("garage reopens the same car", current_scene is Garage and current_scene.build.parts.size() == 12)
@@ -261,6 +334,28 @@ func _check_garage() -> void:
 
 	unload_current_scene()
 	await process_frame
+
+
+func _check_chase_camera(world: Node3D) -> void:
+	var camera: ChaseCamera = world.get_node("Camera")
+	await _wait(6.0)
+	var behind: Vector3 = camera.global_position - world.car.global_position
+	_check("camera starts behind the car", behind.dot(world.car.global_basis.z) < -5.0 and behind.y > 2.0)
+	var drag := InputEventMouseMotion.new()
+	drag.relative = Vector2(PI / Garage.ORBIT_PER_PIXEL, 0)
+	drag.button_mask = MOUSE_BUTTON_MASK_LEFT
+	root.push_input(drag, true)
+	var pinch := InputEventMagnifyGesture.new()
+	pinch.factor = 0.5
+	root.push_input(pinch, true)
+	var swipe := InputEventPanGesture.new()
+	swipe.delta = Vector2(0, -20)
+	root.push_input(swipe, true)
+	await _wait(3.0)
+	var ahead: Vector3 = camera.global_position - world.car.global_position
+	_check("dragging looks at the car from the front", ahead.dot(world.car.global_basis.z) > 5.0)
+	_check("pinching zooms while racing", ahead.length() > behind.length() * 1.7)
+	_check("scrolling raises the view while racing", ahead.y > behind.y * 2.0)
 
 
 func _check_camera(garage: Garage) -> void:
@@ -329,12 +424,12 @@ func _click(garage: Garage, at: Vector3) -> void:
 func _drag(from: Vector2, to: Vector2) -> void:
 	for step: Array in [[from, true], [to, false]]:
 		var move := InputEventMouseMotion.new()
-		move.position = step[0]
+		move.position = root.get_final_transform() * step[0]
 		root.push_input(move)
 		await process_frame
 		var button := InputEventMouseButton.new()
 		button.button_index = MOUSE_BUTTON_LEFT
-		button.position = step[0]
+		button.position = root.get_final_transform() * step[0]
 		button.pressed = step[1]
 		root.push_input(button)
 		await process_frame

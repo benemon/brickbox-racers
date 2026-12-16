@@ -10,7 +10,9 @@ const ORBIT_PER_PIXEL := 0.008
 const RISE_PER_SWIPE := 0.06
 const RISE_PER_NOTCH := 0.2
 const ZOOM_STEP := 1.1
-const ICON_SIZE := 88
+const ICON_SIZE := 118
+const TRAY_FONT_SIZE := 19
+const LABEL_FONT_SIZE := 20
 ## How far the pointer moves, in pixels, before a press counts as a drag.
 const DRAG_DISTANCE := 12.0
 
@@ -52,7 +54,7 @@ func _ready() -> void:
 	else:
 		_open(car_path)
 	if not LDrawLibrary.is_installed():
-		_message.text = "Building needs the LDraw parts library. See README.md."
+		_message.text = "LDraw library missing. See README.md."
 
 
 func _notification(what: int) -> void:
@@ -161,24 +163,24 @@ func save() -> bool:
 		return true
 	var car_name := _name_box.text.strip_edges().validate_filename()
 	if car_name.is_empty():
-		_message.text = "Give your car a name first."
+		_message.text = "No name"
 		return false
 	var path := CARS_FOLDER + car_name + ".ldr"
 	if path != car_path and FileAccess.file_exists(path):
-		_message.text = "There is already a car called %s. Pick another name." % car_name
+		_message.text = "Name in use: %s" % car_name
 		return false
 	var error := LdrLoader.save_car(path, build.parts)
 	if error != OK:
-		_message.text = "Could not save: %s." % error_string(error)
+		_message.text = "Not saved: %s" % error_string(error)
 		return false
 	car_path = path
-	_message.text = "Saved %s." % car_name
+	_message.text = "Saved: %s" % car_name
 	return true
 
 
 func _race() -> void:
 	if build.parts.is_empty() and held.is_empty():
-		_message.text = "Build something first!"
+		_message.text = "No parts"
 	elif save():
 		get_tree().change_scene_to_file("res://scenes/main.tscn")
 
@@ -309,14 +311,17 @@ func _fill(holder: Node3D, parts: Array[CarData.Part]) -> void:
 ## Advice only: anything may race.
 func _show_report() -> void:
 	var car := LdrLoader.make_car("", build.parts)
-	var lines: PackedStringArray = ["%d part%s, %d kg" % [
-			car.parts.size(), "" if car.parts.size() == 1 else "s", car.mass]]
+	var lines: PackedStringArray = []
+	if car.engine_power > 0.0:
+		lines.append("Power: %d kW" % (car.engine_power / 1000.0))
+	if car.thrust > 0.0:
+		lines.append("Thrust: %d kN" % (car.thrust / 1000.0))
+	lines.append("Mass: %d kg" % car.mass)
+	lines.append("Parts: %d" % car.parts.size())
+	if car.engine_power == 0.0 and car.thrust == 0.0:
+		lines.append("No engine")
 	if car.wheels.is_empty():
-		lines.append("No wheels with tyres: it will not roll")
-	elif car.wheels.size() < 4:
-		lines.append("Only %d wheels with tyres: it may fall over" % car.wheels.size())
-	if car.engine_power == 0.0:
-		lines.append("No engine: it will not go")
+		lines.append("No wheels")
 	_report.text = "" if build.parts.is_empty() else "\n".join(lines)
 
 
@@ -346,6 +351,9 @@ func _zoom(factor: float) -> void:
 func _place_camera() -> void:
 	var offset := Vector3(sin(_yaw) * cos(_pitch), sin(_pitch), cos(_yaw) * cos(_pitch)) * _distance
 	_camera.look_at_from_position(_centre + offset, _centre)
+	# Shift the view so the car sits in the middle of the space beside the tray.
+	var view_height := 2.0 * _distance * tan(deg_to_rad(_camera.fov / 2.0))
+	_camera.h_offset = _tray.size.x / 2.0 * view_height / get_viewport().get_visible_rect().size.y
 	_aim()
 
 
@@ -378,14 +386,18 @@ func _build_interface() -> void:
 	_message.position = Vector2(16, 56)
 	_report.position = Vector2(16, 88)
 	var help := Label.new()
-	help.text = "Click or drag a part to clip it on. A and D turn it.\n" \
-			+ "Drop it back on the tray to bin it.\n" \
-			+ "Drag empty space to look around. Scroll to go up and down. Pinch or Shift-scroll to zoom."
+	help.text = "Click or drag: move part\n" \
+			+ "A, D: turn part\n" \
+			+ "Delete: remove part\n" \
+			+ "Drag space: look\n" \
+			+ "Scroll: up, down\n" \
+			+ "Pinch, Shift-scroll: zoom"
 	help.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	help.offset_left = 16
-	help.offset_top = -92
+	help.offset_top = -196
 	for label: Label in [_message, _report, help]:
 		label.add_theme_color_override("font_color", Color(0.1, 0.15, 0.25))
+		label.add_theme_font_size_override("font_size", LABEL_FONT_SIZE)
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		layer.add_child(label)
 
@@ -399,7 +411,7 @@ func _build_interface() -> void:
 	for code in SWATCHES:
 		var swatch := ColorRect.new()
 		swatch.color = LdrLoader.colour(code)
-		swatch.custom_minimum_size = Vector2(34, 34)
+		swatch.custom_minimum_size = Vector2(44, 44)
 		swatch.gui_input.connect(func(event: InputEvent) -> void:
 			if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 				_set_colour(code))
@@ -447,6 +459,7 @@ func _tray_row(tabs: TabContainer, group: String, size: String) -> HFlowContaine
 ## Light buttons, so black tyres show up.
 func _tray_theme() -> Theme:
 	var tray_theme := Theme.new()
+	tray_theme.default_font_size = TRAY_FONT_SIZE
 	for state: String in ["normal", "hover", "pressed"]:
 		var box := StyleBoxFlat.new()
 		box.bg_color = Color(0.78, 0.84, 0.9) if state == "normal" else Color(0.93, 0.96, 1.0)
@@ -489,10 +502,14 @@ func _add_tray_part(tray: Control, id: String) -> void:
 	button.icon = viewport.get_texture()
 	button.expand_icon = true
 	button.text = spec.label
+	if spec.has("engine_power"):
+		button.text += "\n%d kW" % (spec.engine_power / 1000.0)
+	if spec.has("thrust"):
+		button.text += "\n%d kN" % (spec.thrust / 1000.0)
 	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-	button.add_theme_font_size_override("font_size", 13)
-	button.custom_minimum_size = Vector2(ICON_SIZE, ICON_SIZE + 22)
+	button.add_theme_font_size_override("font_size", 17)
+	button.custom_minimum_size = Vector2(ICON_SIZE, ICON_SIZE + 16)
 	button.tooltip_text = spec.name
 	button.focus_mode = Control.FOCUS_NONE
 	button.button_down.connect(take.bind(id))

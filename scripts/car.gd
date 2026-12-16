@@ -100,10 +100,19 @@ func _drive(delta: float) -> void:
 		if node.use_as_traction:
 			driven += 1
 	engine_force = force / maxi(driven, 1)
+	_fire_jets()
 
 	var limit := lerpf(MAX_STEER, STEER_AT_SPEED, clampf(absf(speed) / FAST, 0.0, 1.0))
 	var target := Input.get_axis("steer_right", "steer_left") * limit
 	steering = move_toward(steering, target, STEER_RATE * delta)
+
+
+## Each jet pushes from where it is mounted, the way it points.
+func _fire_jets() -> void:
+	for part in data.parts:
+		if part.spec.has("thrust"):
+			var push: Vector3 = part.transform.basis.z * part.spec.thrust * maxf(_throttle, 0.0)
+			apply_force(global_basis * push, global_basis * (part.centre - data.centre_of_gravity))
 
 
 func _recover_if_tipped(delta: float) -> void:

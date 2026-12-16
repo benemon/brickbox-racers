@@ -121,6 +121,7 @@ static func _add_totals(car: CarData) -> void:
 		car.mass += part.mass
 		moment += part.centre * part.mass
 		car.engine_power += part.spec.get("engine_power", 0.0)
+		car.thrust += part.spec.get("thrust", 0.0)
 		car.fuel_capacity += part.spec.get("fuel_capacity", 0.0)
 	if car.mass > 0.0:
 		car.centre_of_gravity = moment / car.mass
