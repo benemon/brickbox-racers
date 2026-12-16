@@ -177,6 +177,12 @@ func _check(what: String, ok: bool) -> void:
 
 func _check_drivers() -> void:
 	var ready_made := DirAccess.get_files_at(LDrawLibrary.DRIVERS)
+	for model: String in ["res://scenery/garage.ldr", "res://scenery/lift.ldr"]:
+		var lines := Array(FileAccess.get_file_as_string(model).split("\n")).filter(
+				func(line: String) -> bool: return line.begins_with("1 "))
+		var made_up := lines.map(func(line: String) -> String: return line.get_slice(" ", 14)).filter(
+				func(file: String) -> bool: return LDrawLibrary.model(file.trim_suffix(".dat")).triangles.is_empty())
+		_check("%s uses only library parts %s" % [model, made_up], made_up.is_empty() and lines.size() > 10)
 	_check("there are ten ready-made drivers", ready_made.size() == 10)
 	var used: PackedStringArray = []
 	for id in ready_made:
@@ -228,6 +234,18 @@ func _check_driver_maker() -> void:
 	if not current_scene is DriverMaker:
 		return
 	var maker: DriverMaker = current_scene
+	var facing: Vector3 = maker._camera.global_position
+	await _wait(0.5)
+	_check("the driver is seen from the front until turned", facing.z > 2.0
+			and maker._camera.global_position.is_equal_approx(facing))
+	var turn := InputEventMouseMotion.new()
+	turn.position = Vector2(100, 400)
+	turn.relative = Vector2(150, 0)
+	turn.button_mask = MOUSE_BUTTON_MASK_LEFT
+	root.push_input(turn)
+	await process_frame
+	await process_frame
+	_check("dragging turns the view of the driver", absf(maker._camera.global_position.x) > 1.0)
 	maker._name_box.text = " "
 	maker.finish()
 	_check("a driver needs a name", not DriverDesign.player_exists() and maker._message.text == "No name")
@@ -502,6 +520,10 @@ func _check_garage() -> void:
 			garage.held.is_empty() and garage.build.parts.size() == 12)
 	_check("handling parts leaves the camera alone", garage._camera.global_transform.is_equal_approx(view))
 
+	var lift: Node3D = garage.get_node("Lift")
+	_check("the lift holds the car off the floor", is_equal_approx(lift.position.y,
+			-garage._underside() * LdrLoader.METRES_PER_LDU)
+			and lift.position.y > garage.get_node("Building").position.y)
 	garage._name_box.text = "check car"
 	garage._race()
 	await process_frame
@@ -538,6 +560,12 @@ func _check_garage() -> void:
 	_check("the player takes over an opened car",
 			current_scene.build.parts.back().id == DriverDesign.player and _driver_places(current_scene).size() == 1)
 	_check_seat_under_pointer(current_scene)
+	var tower: Array[CarData.Part] = []
+	for storey in 50:
+		tower.append(LdrLoader.make_part("3003", "4", Transform3D(Basis.IDENTITY, Vector3(0, -24 * storey, 0))))
+	current_scene._set_parts(tower)
+	_check("a tower taller than the garage keeps the camera inside",
+			current_scene._camera.global_position.y < 4.5)
 	current_scene._start_new()
 	current_scene.build.parts.append(LdrLoader.make_part("3001", "4", Transform3D.IDENTITY))
 	current_scene._name_box.text = "check car"
@@ -621,6 +649,42 @@ func _check_camera(garage: Garage) -> void:
 	press.pressed = false
 	root.push_input(press)
 	garage._yaw = yaw
+
+	var strays := 0
+	for rise: float in [-100.0, 100.0]:
+		garage._rise(rise)
+		for step in 360:
+			garage._yaw = step * TAU / 36.0
+			garage._pitch = lerpf(-1.2, 1.4, step / 360.0)
+			garage._zoom(100.0)
+			var at := garage._camera.global_position - Vector3(0, garage.get_node("Building").position.y, 0)
+			var in_room := absf(at.x) < 6.71 and absf(at.z) < 6.71 and at.y > 0.29 and at.y < 6.21
+			var at_door := at * 8.75 / at.z
+			if not in_room and (at.z < 0.0 or absf(at_door.x) > 3.45 or at.y < 0.29):
+				strays += 1
+	_check("the camera stays inside the garage", strays == 0)
+	_check("zooming out reaches across the garage", garage._distance > 6.0)
+	garage._centre.y = height
+	garage._yaw = 0.0
+	garage._pitch = 0.1
+	garage._zoom(0.01)
+	garage._zoom(100.0)
+	_check("the camera goes out through the door", garage._camera.global_position.z > 12.0)
+	var steps: Array[float] = []
+	for turn in 100:
+		var before := garage._camera.global_position
+		garage._orbit(Vector2(-0.02, 0.0))
+		steps.append(garage._camera.global_position.distance_to(before))
+	_check("the door frame stops it turning", garage._camera.global_position.z > 12.0
+			and steps.max() < 0.5 and steps.back() == 0.0)
+	garage._orbit(Vector2(0.0, 0.5))
+	_check("the top of the door stops it rising", garage._pitch < 0.4 and garage._camera.global_position.z > 12.0)
+	garage._zoom(0.4)
+	garage._orbit(Vector2(-1.0, 0.0))
+	_check("zooming in brings it back inside", garage._yaw > 1.0 and garage._camera.global_position.z < 6.71)
+	garage._yaw = yaw
+	garage._pitch = pitch
+	garage._centre.y = height
 	garage._distance = distance
 
 

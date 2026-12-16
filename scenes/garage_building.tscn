@@ -1,0 +1,39 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/scenery.gd" id="scenery"]
+
+[sub_resource type="StandardMaterial3D" id="grass"]
+albedo_color = Color(0, 0.52, 0.17, 1)
+
+[sub_resource type="PlaneMesh" id="ground"]
+size = Vector2(400, 400)
+material = SubResource("grass")
+
+[sub_resource type="Environment" id="environment"]
+background_mode = 1
+background_color = Color(0.55, 0.75, 0.95, 1)
+ambient_light_source = 2
+ambient_light_color = Color(1, 1, 1, 1)
+ambient_light_energy = 0.55
+reflected_light_source = 1
+ssao_enabled = true
+ssao_radius = 0.2
+ssao_intensity = 4.0
+
+[node name="Building" type="Node3D"]
+
+[node name="Bricks" type="Node3D" parent="."]
+script = ExtResource("scenery")
+model = "res://scenery/garage.ldr"
+
+[node name="Ground" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.12, 0)
+mesh = SubResource("ground")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.8, 0.35, -0.49, 0, 0.81, 0.58, 0.6, -0.47, 0.65, 0, 20, 0)
+light_specular = 0.1
+shadow_enabled = true
+
+[node name="Environment" type="WorldEnvironment" parent="."]
+environment = SubResource("environment")

@@ -1,29 +1,14 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/driver_maker.gd" id="maker"]
-
-[sub_resource type="Environment" id="environment"]
-background_mode = 1
-background_color = Color(0.78, 0.84, 0.9, 1)
-ambient_light_source = 2
-ambient_light_color = Color(1, 1, 1, 1)
-ambient_light_energy = 0.5
-reflected_light_source = 1
-ssao_enabled = true
-ssao_radius = 0.2
+[ext_resource type="PackedScene" path="res://scenes/garage_building.tscn" id="building"]
 
 [node name="DriverMaker" type="Node3D"]
 script = ExtResource("maker")
 
+[node name="Building" parent="." instance=ExtResource("building")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -20.5)
+
 [node name="Figure" type="MeshInstance3D" parent="."]
 
-[node name="Sun" type="DirectionalLight3D" parent="."]
-transform = Transform3D(0.94, 0.17, -0.3, 0, 0.87, 0.5, 0.34, -0.47, 0.81, 0, 5, 0)
-
-[node name="Environment" type="WorldEnvironment" parent="."]
-environment = SubResource("environment")
-
 [node name="Camera" type="Camera3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.4, 8)
-projection = 1
-size = 2.4

@@ -8,11 +8,18 @@ const COLOURS: Array[String] = ["4", "25", "484", "14", "226", "10", "2", "322",
 		"19", "70", "308", "0", "71", "15"]
 ## Pieces that share one colour.
 const COLOURED_WITH := {"Body": ["Body", "Right arm", "Left arm"], "Legs": ["Hips", "Right leg", "Left leg"]}
-const TURN_RATE := 0.6
+const FIELD_OF_VIEW := 46.0
+const CAMERA_DISTANCE := 2.7
+## What the camera turns around, about the driver's chest, in metres.
+const CENTRE := Vector3(0, 0.65, 0)
+## How far down the picture the driver stands, so the garage's sign shows.
+const LOWERED := 0.14
 
 var design: DriverDesign
 ## Which tab what is worn came from, so its colour is kept within that tab.
 var _worn_from := ""
+var _yaw := 0.0
+var _pitch := 0.03
 var _name_box := LineEdit.new()
 var _message := Label.new()
 var _panel := PanelContainer.new()
@@ -29,10 +36,17 @@ func _ready() -> void:
 	_show_figure()
 
 
-func _process(delta: float) -> void:
-	_figure.rotation.y += TURN_RATE * delta
-	var size := get_viewport().get_visible_rect().size
-	_camera.h_offset = _panel.size.x / 2.0 * _camera.size / size.y
+func _process(_delta: float) -> void:
+	var direction := Vector3(sin(_yaw) * cos(_pitch), sin(_pitch), cos(_yaw) * cos(_pitch))
+	_camera.look_at_from_position(CENTRE + direction * CAMERA_DISTANCE, CENTRE)
+	Garage.frame(_camera, FIELD_OF_VIEW, _panel.size.x, LOWERED)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion \
+			and event.button_mask & (MOUSE_BUTTON_MASK_LEFT | MOUSE_BUTTON_MASK_RIGHT):
+		_yaw -= event.relative.x * Garage.ORBIT_PER_PIXEL
+		_pitch = clampf(_pitch + event.relative.y * Garage.ORBIT_PER_PIXEL, -0.1, 1.2)
 
 
 func choose(group: String, option: Dictionary) -> void:
@@ -76,11 +90,10 @@ func finish() -> void:
 	get_tree().change_scene_to_file("res://scenes/garage.tscn")
 
 
-## Turns to face the player, so a change can be seen.
 func _show_figure() -> void:
 	_figure.mesh = LDrawLibrary.mesh_from(design.standing())
 	PartVisual.paint(_figure, Color.GRAY)
-	_figure.rotation.y = 0.0
+	_figure.position.y = -_figure.mesh.get_aabb().position.y
 
 
 func _build_interface() -> void:
@@ -88,6 +101,7 @@ func _build_interface() -> void:
 	add_child(layer)
 	var bar := HBoxContainer.new()
 	bar.position = Vector2(16, 12)
+	bar.theme = Garage.tray_theme()
 	layer.add_child(bar)
 	_name_box.placeholder_text = "Driver's name"
 	_name_box.max_length = 20
@@ -101,7 +115,8 @@ func _build_interface() -> void:
 	for control: Control in [_name_box, done, _message]:
 		control.add_theme_font_size_override("font_size", 24)
 	_message.position = Vector2(16, 68)
-	_message.add_theme_color_override("font_color", Color(0.1, 0.15, 0.25))
+	_message.add_theme_constant_override("outline_size", 8)
+	_message.add_theme_color_override("font_outline_color", Color(0.1, 0.15, 0.25))
 	layer.add_child(_message)
 
 	_panel.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
@@ -111,7 +126,7 @@ func _build_interface() -> void:
 	tabs.clip_tabs = false
 	tabs.tab_focus_mode = Control.FOCUS_NONE
 	tabs.use_hidden_tabs_for_min_size = true
-	tabs.theme = Garage.tray_theme()
+	_panel.theme = Garage.tray_theme()
 	_panel.add_child(tabs)
 
 	var ready_made := _add_pictures(_add_tab(tabs, "Drivers"))

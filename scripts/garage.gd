@@ -12,6 +12,20 @@ const RISE_PER_NOTCH := 0.2
 const ZOOM_STEP := 1.1
 const TRAY_FONT_SIZE := 19
 const LABEL_FONT_SIZE := 20
+## The lowest the floor is below where the first part goes, in LDU. Low enough to
+## look at the car from underneath.
+const FLOOR := 144.0
+const LIFT_LEAST := 24.0
+## Half the size of the space clear of furniture, and its height, in metres.
+const ROOM := Vector3(6.7, 6.2, 6.7)
+## The doorway the camera can leave by: half its width, its height, and how far out
+## its outer edge is.
+const DOORWAY := Vector3(3.75, 4.8, 8.75)
+const FARTHEST := 16.0
+const CAMERA_CLEARANCE := 0.3
+const FIELD_OF_VIEW := 75.0
+const NEAR := 0.05
+const FAR := 300.0
 ## How far the pointer moves, in pixels, before a press counts as a drag.
 const DRAG_DISTANCE := 12.0
 
@@ -32,6 +46,8 @@ var _pressed_at := Vector2.ZERO
 var _yaw := 0.6
 var _pitch := 0.45
 var _distance := 5.0
+## Whether the camera has been zoomed out through the doorway.
+var _is_outside := false
 ## What the camera turns around. Placing a part never moves it.
 var _centre := Vector3.ZERO
 ## Whether a left drag began on empty space, so turns the camera.
@@ -261,7 +277,8 @@ func _set_parts(parts: Array[CarData.Part]) -> void:
 	if not parts.is_empty():
 		_centre = LdrLoader.TO_GODOT * _car_bounds().get_center()
 	_show_placed()
-	_place_camera()
+	# The middle of a very tall car is above the roof.
+	_rise(0.0)
 
 
 func _turn(angle: float) -> void:
@@ -288,8 +305,8 @@ func _set_colour(code: String) -> void:
 ## parts bigger targets. The part is null if there is none.
 func _under_pointer(margin := 0.0) -> Array:
 	var to_ldu := LdrLoader.TO_GODOT.affine_inverse()
-	var from := to_ldu * _camera.project_ray_origin(_pointer)
-	var direction := (to_ldu.basis * _camera.project_ray_normal(_pointer)).normalized()
+	var from := to_ldu * _camera.global_position
+	var direction := (to_ldu.basis * _pointer_direction()).normalized()
 	var nearest: CarData.Part = null
 	var point := from + direction * _distance / LdrLoader.METRES_PER_LDU
 	for part in build.parts:
@@ -299,6 +316,14 @@ func _under_pointer(margin := 0.0) -> Array:
 				nearest = part
 				point = hit
 	return [nearest, point]
+
+
+## Camera3D.project_ray_normal ignores the slide that frame() gives the picture.
+func _pointer_direction() -> Vector3:
+	var screen := get_viewport().get_visible_rect().size
+	var across := (_pointer - screen / 2.0) / screen.y * _camera.size
+	return _camera.global_basis * Vector3(across.x + _camera.frustum_offset.x,
+			_camera.frustum_offset.y - across.y, -NEAR)
 
 
 func _aim() -> void:
@@ -343,9 +368,20 @@ func _show_placed() -> void:
 	_message.text = ""
 	_fill($Placed, build.parts)
 	var box := _car_bounds()
-	$Front.transform = Transform3D(Basis(Vector3.RIGHT, -PI / 2),
-			LdrLoader.TO_GODOT * Vector3(0, box.end.y, box.position.z - 60.0))
+	$Building.position.y = -maxf(FLOOR, box.end.y + LIFT_LEAST) * LdrLoader.METRES_PER_LDU
+	$Lift.position.y = -_underside() * LdrLoader.METRES_PER_LDU
 	_show_report()
+
+
+## Where the lift meets the car, in LDU: the lowest part above the lift.
+func _underside() -> float:
+	var lift := AABB(Vector3(-20, -10000, -20), Vector3(40, 20000, 40))
+	var lowest := -INF
+	for part in build.parts:
+		for box in Build.solids(part):
+			if box.intersects(lift):
+				lowest = maxf(lowest, box.end.y)
+	return lowest if lowest > -INF else _car_bounds().end.y
 
 
 ## In LDU.
@@ -385,13 +421,20 @@ func _show_report() -> void:
 
 
 func _orbit(amount: Vector2) -> void:
-	_yaw -= amount.x
-	_pitch = clampf(_pitch + amount.y, -1.2, 1.4)
+	var yaw := _yaw - amount.x
+	var pitch := clampf(_pitch + amount.y, -1.2, 1.4)
+	# Outside, the door frame stops a turn, or the camera would jump back in.
+	if not _is_outside or _sees_out(yaw, _pitch, _centre.y):
+		_yaw = yaw
+	if not _is_outside or _sees_out(_yaw, pitch, _centre.y):
+		_pitch = pitch
 	_place_camera()
 
 
 func _rise(amount: float) -> void:
-	_centre.y = clampf(_centre.y + amount, -2.0, 5.0)
+	var height := clampf(_centre.y + amount, -0.8, 3.8)
+	if not _is_outside or _sees_out(_yaw, _pitch, height):
+		_centre.y = height
 	_place_camera()
 
 
@@ -403,17 +446,62 @@ func _scroll(direction: float, zoom: bool) -> void:
 
 
 func _zoom(factor: float) -> void:
-	_distance = clampf(_distance * factor, 1.5, 20.0)
+	_distance = clampf(minf(_distance, _room_behind(_camera_direction())) * factor, 1.5, FARTHEST)
+	_is_outside = _sees_out(_yaw, _pitch, _centre.y) and _camera_direction().z * _distance > ROOM.z
 	_place_camera()
 
 
 func _place_camera() -> void:
-	var offset := Vector3(sin(_yaw) * cos(_pitch), sin(_pitch), cos(_yaw) * cos(_pitch)) * _distance
-	_camera.look_at_from_position(_centre + offset, _centre)
-	# Shift the view so the car sits in the middle of the space beside the tray.
-	var view_height := 2.0 * _distance * tan(deg_to_rad(_camera.fov / 2.0))
-	_camera.h_offset = _tray.size.x / 2.0 * view_height / get_viewport().get_visible_rect().size.y
+	_is_outside = _is_outside and _sees_out(_yaw, _pitch, _centre.y)
+	var direction := _camera_direction()
+	var distance := minf(_distance, _room_behind(direction))
+	_camera.look_at_from_position(_centre + direction * distance, _centre)
+	frame(_camera, FIELD_OF_VIEW, _tray.size.x)
 	_aim()
+
+
+func _camera_direction() -> Vector3:
+	return _direction(_yaw, _pitch)
+
+
+static func _direction(yaw: float, pitch: float) -> Vector3:
+	return Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
+
+
+## Whether the line from the car to the camera goes out through the doorway.
+func _sees_out(yaw: float, pitch: float, height: float) -> bool:
+	var direction := _direction(yaw, pitch)
+	if direction.z <= 0.0:
+		return false
+	var at := Vector3(_centre.x, height, _centre.z)
+	at += direction * (DOORWAY.z - at.z) / direction.z
+	var above_floor: float = at.y - $Building.position.y
+	return absf(at.x) < DOORWAY.x - CAMERA_CLEARANCE and above_floor > CAMERA_CLEARANCE \
+			and above_floor < DOORWAY.y - CAMERA_CLEARANCE
+
+
+## How far the camera can back away before it meets a wall, the floor or the roof.
+func _room_behind(direction: Vector3) -> float:
+	var floor_at: float = $Building.position.y
+	var least := Vector3(-ROOM.x, floor_at + CAMERA_CLEARANCE, -ROOM.z)
+	var most := Vector3(ROOM.x, floor_at + ROOM.y, ROOM.z)
+	if _is_outside:
+		most = Vector3(INF, INF, INF)
+		least.x = -INF
+	var room := INF
+	for axis in 3:
+		if not is_zero_approx(direction[axis]):
+			var wall := most[axis] if direction[axis] > 0.0 else least[axis]
+			room = minf(room, (wall - _centre[axis]) / direction[axis])
+	return maxf(room, 0.5)
+
+
+## Puts what the camera looks at in the middle of the space beside a tray on the
+## right. Slides the picture, not the camera, which would go through the wall.
+static func frame(camera: Camera3D, field_of_view: float, tray_width: float, lift := 0.0) -> void:
+	var height := 2.0 * NEAR * tan(deg_to_rad(field_of_view / 2.0))
+	var screen := camera.get_viewport().get_visible_rect().size
+	camera.set_frustum(height, Vector2(tray_width / 2.0 / screen.y, lift) * height, NEAR, FAR)
 
 
 func _build_interface() -> void:
@@ -422,6 +510,7 @@ func _build_interface() -> void:
 
 	var bar := HBoxContainer.new()
 	bar.position = Vector2(16, 12)
+	bar.theme = tray_theme()
 	layer.add_child(bar)
 	_name_box.custom_minimum_size.x = 200
 	_name_box.text_submitted.connect(func(_text: String) -> void: _name_box.release_focus())
@@ -455,7 +544,8 @@ func _build_interface() -> void:
 	help.offset_left = 16
 	help.offset_top = -196
 	for label: Label in [_message, _report, help]:
-		label.add_theme_color_override("font_color", Color(0.1, 0.15, 0.25))
+		label.add_theme_constant_override("outline_size", 8)
+		label.add_theme_color_override("font_outline_color", Color(0.1, 0.15, 0.25))
 		label.add_theme_font_size_override("font_size", LABEL_FONT_SIZE)
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		layer.add_child(label)
@@ -466,7 +556,7 @@ func _build_interface() -> void:
 	var views := TabContainer.new()
 	views.tab_focus_mode = Control.FOCUS_NONE
 	views.use_hidden_tabs_for_min_size = true
-	views.theme = tray_theme()
+	_tray.theme = tray_theme()
 	_tray.add_child(views)
 	var column := VBoxContainer.new()
 	column.name = "Parts"
@@ -541,6 +631,14 @@ static func tray_theme() -> Theme:
 		result.set_stylebox(state, "Button", box)
 		result.set_color("font_%scolor" % ("" if state == "normal" else state + "_"), "Button",
 				Color(0.1, 0.15, 0.25))
+	result.set_stylebox("normal", "LineEdit", result.get_stylebox("normal", "Button"))
+	result.set_color("font_color", "LineEdit", Color(0.1, 0.15, 0.25))
+	result.set_color("caret_color", "LineEdit", Color(0.1, 0.15, 0.25))
+	var behind := StyleBoxFlat.new()
+	behind.bg_color = Color(0.2, 0.22, 0.24)
+	for type: String in ["PanelContainer", "TabContainer"]:
+		result.set_stylebox("panel", type, behind)
+	result.set_stylebox("tabbar_background", "TabContainer", behind)
 	return result
 
 

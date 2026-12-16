@@ -6,7 +6,8 @@ Needs Godot 4.8. Run it with `godot --path .`
 The first start asks you to make a driver: pick a name, hair or a hat, a face, a
 body and legs, or start from a ready-made one. The same driver races every car.
 
-Then comes the garage. Click a part in the tray, then click where it should
+Then comes the garage. The car sits on a lift with its front to the roller door. The camera can zoom out
+through the door, but not through the walls. Click a part in the tray, then click where it should
 clip on. Dragging works too. Click a part on the car to pick it up again. Race! saves the car and takes
 it to the track. Controls are a small subset of Kerbal Space Program's vehicle assembly building:
 
@@ -22,6 +23,9 @@ it to the track. Controls are a small subset of Kerbal Space Program's vehicle a
 A car needs a seat to race. Drag the driver from the Driver tab to choose a seat,
 or press Race! and they take the first free one. Change driver goes back to the
 driver's look.
+
+The garage is an LDraw model too, `scenery/garage.ldr`, so it can be changed in any
+LDraw editor.
 
 Ready-made drivers are LDraw models in `drivers/`; add a file there to add one.
 What the driver can wear is listed in `data/driver_parts.json`.

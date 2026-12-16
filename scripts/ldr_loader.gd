@@ -43,6 +43,10 @@ static func colour(code: String) -> Color:
 	return COLOURS[code] if COLOURS.has(code) else LDrawLibrary.colour(code)
 
 
+static func to_godot(placement: Transform3D) -> Transform3D:
+	return TO_GODOT * placement * TO_GODOT.affine_inverse()
+
+
 static func make_part(id: String, colour_code: String, placement: Transform3D) -> CarData.Part:
 	var part := CarData.Part.new()
 	part.id = id
@@ -58,7 +62,7 @@ static func make_part(id: String, colour_code: String, placement: Transform3D) -
 
 static func place_part(part: CarData.Part, placement: Transform3D) -> void:
 	part.placement = placement
-	part.transform = TO_GODOT * placement * TO_GODOT.affine_inverse()
+	part.transform = to_godot(placement)
 	part.centre = TO_GODOT * (placement * _vector(part.spec.centre))
 
 
