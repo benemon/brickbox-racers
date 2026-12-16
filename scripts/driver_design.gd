@@ -42,6 +42,25 @@ func standing() -> String:
 	return text().replace(SITTING, UPRIGHT)
 
 
+## The figure stood up, as a separate piece of LDraw text for each part that moves.
+## Hands go with their arms, and what is worn goes with the head.
+func joints() -> Dictionary[String, String]:
+	var result: Dictionary[String, String] = {}
+	for line in standing().split("\n", false):
+		if not line.begins_with("1 "):
+			continue
+		var joint := _piece(line)
+		match joint:
+			"Hands":
+				joint = "Right arm" if line.get_slice(" ", 2).to_float() < 0.0 else "Left arm"
+			"Face":
+				joint = "Head"
+			"Hips":
+				joint = "Body"
+		result[joint] = result.get(joint, "") + line + "\n"
+	return result
+
+
 func save_as_player() -> Error:
 	DirAccess.make_dir_recursive_absolute(FOLDER)
 	var file := FileAccess.open(FOLDER + player, FileAccess.WRITE)

@@ -24,6 +24,8 @@ A car needs a seat to race. Drag the driver from the Driver tab to choose a seat
 or press Race! and they take the first free one. Change driver goes back to the
 driver's look.
 
+The people in the background are the ready-made drivers. They keep out of the way.
+
 The garage is an LDraw model too, `scenery/garage.ldr`, so it can be changed in any
 LDraw editor.
 

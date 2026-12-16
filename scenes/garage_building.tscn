@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/scenery.gd" id="scenery"]
+[ext_resource type="Script" path="res://scripts/crowd.gd" id="crowd"]
 
 [sub_resource type="StandardMaterial3D" id="grass"]
 albedo_color = Color(0, 0.52, 0.17, 1)
@@ -25,6 +26,9 @@ ssao_intensity = 4.0
 [node name="Bricks" type="Node3D" parent="."]
 script = ExtResource("scenery")
 model = "res://scenery/garage.ldr"
+
+[node name="Crowd" type="Node3D" parent="."]
+script = ExtResource("crowd")
 
 [node name="Ground" type="MeshInstance3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.12, 0)

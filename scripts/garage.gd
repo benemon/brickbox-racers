@@ -369,6 +369,7 @@ func _show_placed() -> void:
 	_fill($Placed, build.parts)
 	var box := _car_bounds()
 	$Building.position.y = -maxf(FLOOR, box.end.y + LIFT_LEAST) * LdrLoader.METRES_PER_LDU
+	$Building/Crowd.car_grew(LdrLoader.TO_GODOT * box)
 	$Lift.position.y = -_underside() * LdrLoader.METRES_PER_LDU
 	_show_report()
 

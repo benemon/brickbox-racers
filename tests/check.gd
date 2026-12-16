@@ -22,6 +22,7 @@ func _run() -> void:
 	if LDrawLibrary.is_installed():
 		_check_drivers()
 		await _check_driver_maker()
+		_check_crowd(current_scene.get_node("Building/Crowd"))
 	_check_models()
 	_check_laps()
 	await _check_driven_lap()
@@ -285,6 +286,87 @@ func _check_driver_maker() -> void:
 	await _wait(0.1)
 	_check("changing a driver starts from how they are",
 			current_scene.design.text() == saved.text() and current_scene._name_box.text == "Check")
+
+
+## Twenty minutes of the garage, with a big car arriving half way through.
+func _check_crowd(crowd: Crowd) -> void:
+	var blocked := Crowd._stations.filter(
+			func(station: Array) -> bool: return crowd._grid.is_point_solid(Crowd._cell(station[0])))
+	_check("every job in the garage can be reached %s" % [blocked], blocked.is_empty())
+	var solids: Array[AABB] = []
+	for brick: MeshInstance3D in crowd.get_node("../Bricks").get_children():
+		var box := brick.transform * brick.mesh.get_aabb()
+		if box.end.y > Crowd.ANKLE and box.position.y < Crowd.HAT:
+			solids.append(box)
+	var lift := AABB(Vector3(-0.25, 0, -0.25), Vector3(0.5, 2, 0.5))
+	solids.append(lift)
+
+	var nearest := INF
+	var clipped := 0
+	var lowest := INF
+	var highest := -INF
+	var places: Dictionary[Walker, Dictionary] = {}
+	var went_out := false
+	var came_in := false
+	for tick in 20 * 60 * 20:
+		if tick == 10 * 60 * 20:
+			solids.append(AABB(Vector3(-1.5, 0, -3.4), Vector3(3, 2, 6.8)))
+			crowd.car_grew(solids.back())
+		var before := crowd.walkers.map(func(walker: Walker) -> float: return walker.position.z)
+		crowd._process(0.05)
+		for i in crowd.walkers.size():
+			var walker := crowd.walkers[i]
+			went_out = went_out or (before[i] < 8.25 and walker.position.z >= 8.25)
+			came_in = came_in or (before[i] >= 8.25 and walker.position.z < 8.25)
+			if walker.route.is_empty():
+				places.get_or_add(walker, {})[walker.floor_point()] = true
+			for j in i:
+				nearest = minf(nearest, walker.floor_point().distance_to(crowd.walkers[j].floor_point()))
+		if tick % 10 == 0:
+			for walker in crowd.walkers:
+				var body := _outline(walker)
+				lowest = minf(lowest, body.position.y)
+				highest = maxf(highest, body.position.y)
+				# Those under way when the car arrives get half a minute to leave.
+				if tick < 10 * 60 * 20 or tick > 10 * 60 * 20 + 600:
+					clipped += solids.filter(func(solid: AABB) -> bool:
+							return solid.intersects(body) and _is_inside(walker, solid)).size()
+	_check("figures walk through nothing in twenty minutes (%d)" % clipped, clipped == 0)
+	_check("figures keep clear of each other (%.2f m)" % nearest, nearest > 0.8)
+	_check("figures' feet stay on the floor (%.3f to %.3f m)" % [lowest, highest], lowest > -0.02 and highest < 0.02)
+	_check("every figure keeps moving about", places.size() == Crowd.COUNT
+			and places.values().all(func(visited: Dictionary) -> bool: return visited.size() > 5))
+	_check("figures go out of the garage and come back", went_out and came_in)
+	var caught := crowd.walkers[0]
+	caught.position = Vector3(1.0, 0, -3.2)
+	caught.route = []
+	caught.seconds_left = 0.0
+	for tick in 600:
+		crowd._process(0.05)
+	_check("a figure the car grows around walks out", not solids.back().has_point(caught.position + Vector3.UP))
+
+
+## The box around a figure as it is posed.
+func _outline(walker: Walker) -> AABB:
+	var box := AABB()
+	for joint: Node3D in walker._joints.values():
+		var visual: MeshInstance3D = joint.get_child(0)
+		var part := walker.transform * joint.transform * visual.transform * visual.mesh.get_aabb()
+		box = part if box.size == Vector3.ZERO else box.merge(part)
+	return box
+
+
+func _is_inside(walker: Walker, solid: AABB) -> bool:
+	for joint: Node3D in walker._joints.values():
+		var visual: MeshInstance3D = joint.get_child(0)
+		var placed := walker.transform * joint.transform * visual.transform
+		if not solid.intersects(placed * visual.mesh.get_aabb()):
+			continue
+		for surface in visual.mesh.get_surface_count():
+			for point: Vector3 in visual.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]:
+				if solid.has_point(placed * point):
+					return true
+	return false
 
 
 func _check_laps() -> void:
