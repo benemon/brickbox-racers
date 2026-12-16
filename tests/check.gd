@@ -19,6 +19,9 @@ func _run() -> void:
 	_check("missing file warns", missing.warnings.size() == 1)
 
 	_check_models()
+	_check_laps()
+	await _check_driven_lap()
+	await _check_return_to_track()
 
 	_check_clipping()
 	await _check_garage()
@@ -41,6 +44,7 @@ func _run() -> void:
 func _measure(path: String) -> Dictionary:
 	var world: Node3D = load("res://scenes/main.tscn").instantiate()
 	root.add_child(world)
+	world.set_physics_process(false)  # Lets the car stay off the track.
 	for child in world.get_children():
 		if child is RigidBody3D and not child is Car:
 			child.queue_free()
@@ -87,6 +91,7 @@ func _measure(path: String) -> Dictionary:
 func _jet_speed(turned: float) -> float:
 	var world: Node3D = load("res://scenes/main.tscn").instantiate()
 	root.add_child(world)
+	world.set_physics_process(false)  # Lets the car stay off the track.
 	var parts := LdrLoader.load_car("res://cars/low_light.ldr").parts.filter(
 			func(part: CarData.Part) -> bool: return part.spec.role != "engine")
 	parts.append(LdrLoader.make_part("4229", "72", Transform3D(Basis(Vector3.UP, turned), Vector3(0, -80, 0))))
@@ -109,6 +114,7 @@ func _jet_speed(turned: float) -> float:
 func _least_upright(count: int) -> float:
 	var world: Node3D = load("res://scenes/main.tscn").instantiate()
 	root.add_child(world)
+	world.set_physics_process(false)  # Lets the car stay off the track.
 	var parts := LdrLoader.load_car("res://cars/tall_heavy.ldr").parts
 	for i in count - 1:
 		parts.append(LdrLoader.make_part("2877", "72",
@@ -162,6 +168,92 @@ func _wait(seconds: float) -> void:
 func _check(what: String, ok: bool) -> void:
 	print("%s: %s" % ["PASS" if ok else "FAIL", what])
 	_failed = _failed or not ok
+
+
+func _check_laps() -> void:
+	var laps := LapTimer.new()
+	_check("crossing the line first starts the clock", not _go_round(laps, -0.1, 0.1) and laps.current > 0.0)
+	_check("a full lap counts", _go_round(laps, 0.1, TAU + 0.1) and laps.last > 0.0 and laps.best == laps.last)
+	var best := laps.best
+	_check("a slower lap leaves the best alone", _go_round(laps, 0.1, TAU + 0.1, 2.0)
+			and laps.last > best and laps.best == best)
+	_check("cutting across the grass does not count", not _go_round(laps, 0.1, 2.0)
+			and not _go_round(laps, 4.0, TAU + 0.1) and laps.last == INF and laps.best == best)
+	_check("the lap after a cut counts", _go_round(laps, 0.1, TAU + 0.1))
+	_check("going round on the grass does not count", not _go_round(laps, 0.1, TAU + 0.1, 1.0, 1.5))
+	laps = LapTimer.new()
+	_go_round(laps, -0.1, 0.1)
+	_check("shuffling over the line does not count", not _go_round(laps, 0.1, -0.1)
+			and not _go_round(laps, -0.1, 0.1) and laps.last == 0.0)
+	_check("driving backwards does not count", not _go_round(laps, 0.1, -TAU * 2.0))
+
+
+## Moves round the oval between two angles. Returns whether a lap counted.
+func _go_round(laps: LapTimer, from: float, to: float, seconds_per_step := 1.0, scale := 1.0) -> bool:
+	var counted := false
+	for i in 401:
+		var angle := lerpf(from, to, i / 400.0)
+		var where := Vector3(cos(angle) * Track.OVAL.x, 0, sin(angle) * Track.OVAL.y) * scale
+		counted = laps.step(where, seconds_per_step / 60.0) or counted
+	return counted
+
+
+func _check_driven_lap() -> void:
+	Garage.car_path = "res://cars/low_light.ldr"
+	var world: Node3D = load("res://scenes/main.tscn").instantiate()
+	root.add_child(world)
+	var car: Car = world.car
+	car.data.name = "check car"
+	world.laps.best = 0.0
+	var seconds := 0.0
+	while world.laps.last == 0.0 and seconds < 90.0:
+		var angle := atan2(car.global_position.z / Track.OVAL.y, car.global_position.x / Track.OVAL.x) + 0.2
+		var aim := car.to_local(Vector3(cos(angle) * Track.OVAL.x, 0, sin(angle) * Track.OVAL.y))
+		Input.action_press("steer_left", clampf(aim.x / 3.0, 0.0, 1.0))
+		Input.action_press("steer_right", clampf(-aim.x / 3.0, 0.0, 1.0))
+		Input.action_press("accelerate", 1.0 if car.forward_speed() < 10.0 else 0.0)
+		await physics_frame
+		seconds += 1.0 / 60.0
+	for action: String in ["steer_left", "steer_right", "accelerate"]:
+		Input.action_release(action)
+	_check("driving round the track times a lap", world.laps.last > 15.0 and world.laps.last < seconds)
+	var saved := ConfigFile.new()
+	saved.load(world.BEST_LAPS)
+	_check("best lap is saved under the car's name", saved.get_value("laps", "check car", 0.0) == world.laps.last)
+	if saved.has_section_key("laps", "check car"):
+		saved.erase_section_key("laps", "check car")
+		saved.save(world.BEST_LAPS)
+	print("driven lap: %s" % world._lap_text(world.laps.last))
+	world.queue_free()
+	await process_frame
+
+
+func _check_return_to_track() -> void:
+	Garage.car_path = "res://cars/low_light.ldr"
+	var world: Node3D = load("res://scenes/main.tscn").instantiate()
+	root.add_child(world)
+	var car: Car = world.car
+	var edge := Vector3(0, 0, Track.OVAL.y + Track.HALF_WIDTH - 1.0)
+	var grass := Vector3(20, 0, 80)
+	car.place(edge, Vector3.LEFT)
+	await _wait(0.5)
+	_check("no countdown on the track", not world._warning.visible)
+	car.place(grass, Vector3.BACK)
+	await _wait(3.5)
+	_check("leaving the track starts a countdown", world._warning.visible and world._warning.text.ends_with("2"))
+	car.place(edge, Vector3.LEFT)
+	await _wait(0.5)
+	car.place(grass, Vector3.BACK)
+	await _wait(3.0)
+	_check("returning to the track starts the countdown again", car.global_position.distance_to(grass) < 2.0)
+	car.linear_velocity = Vector3.BACK * 10.0
+	await _wait(2.2)
+	var middle := Vector3(0, car.global_position.y, Track.OVAL.y)
+	_check("car goes back to the middle of the track where it left", car.global_position.distance_to(middle) < 0.5)
+	_check("car goes back stopped, facing the racing direction",
+			car.linear_velocity.length() < 1.0 and car.global_basis.z.dot(Vector3.LEFT) > 0.99)
+	world.queue_free()
+	await process_frame
 
 
 func _check_models() -> void:

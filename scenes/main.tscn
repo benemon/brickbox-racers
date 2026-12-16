@@ -17,6 +17,10 @@ void fragment() {
 	bool tarmac = length(world.xz / (oval + half_width)) <= 1.0 && length(world.xz / (oval - half_width)) >= 1.0;
 	vec3 base = tarmac ? vec3(0.16, 0.16, 0.18) : vec3(0.22, 0.42, 0.22);
 	ALBEDO = base * (1.0 + 0.15 * odd);
+	if (tarmac && world.x > 0.0 && abs(world.z) < 0.5) {
+		vec2 square = floor(world.xz / 0.5);
+		ALBEDO = vec3(mod(square.x + square.y, 2.0) * 0.9);
+	}
 }"
 
 [sub_resource type="ShaderMaterial" id="ground_material"]
@@ -63,3 +67,14 @@ script = ExtResource("camera")
 offset_left = 16.0
 offset_top = 12.0
 theme_override_font_sizes/font_size = 22
+
+[node name="Warning" type="Label" parent="HUD"]
+visible = false
+anchors_preset = 10
+anchor_right = 1.0
+offset_top = 180.0
+offset_bottom = 260.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 12
+theme_override_font_sizes/font_size = 56
+horizontal_alignment = 1

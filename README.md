@@ -17,7 +17,9 @@ it to the track. Controls are a small subset of Kerbal Space Program's vehicle a
 | Cmd-Z | Undo |
 
 On the track, W/S accelerate and brake, A/D steer, and Esc goes back to the garage.
-The look, scroll and zoom controls work there too.
+The look, scroll and zoom controls work there too. A lap counts if the car keeps
+to the track all the way round. Each car's best lap is kept under its name.
+After 5 seconds off the track, the car is put back where it left.
 
 Cars are LDraw `.ldr` files, saved on a Mac in
 `~/Library/Application Support/Godot/app_userdata/Brick Racer/cars/`.
