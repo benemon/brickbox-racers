@@ -1,6 +1,6 @@
 class_name LdrLoader
 extends RefCounted
-## Reads a car from an LDraw .ldr file using the parts catalogue.
+## Reads and writes cars as LDraw .ldr files, using the parts catalogue.
 
 const CATALOGUE_PATH := "res://data/parts.json"
 ## One stud (20 LDU) is 0.25 m.
@@ -9,12 +9,76 @@ const KG_PER_GRAM := 10.0
 ## Furthest a tyre's origin may be from its wheel's origin, in metres.
 const TYRE_REACH := 10.0 * METRES_PER_LDU
 
+## LDraw has -Y up and Godot has +Y up. Flipping Y and Z together is a half turn
+## about X, so nothing is mirrored. The front of a car is -Z in LDraw, +Z in Godot.
+const TO_GODOT := Transform3D(
+		Vector3(METRES_PER_LDU, 0, 0), Vector3(0, -METRES_PER_LDU, 0), Vector3(0, 0, -METRES_PER_LDU),
+		Vector3.ZERO)
+
 ## Values from the official LDConfig.ldr.
 const COLOURS := {
 	"0": Color("#1B2A34"), "1": Color("#1E5AA8"), "2": Color("#00852B"),
 	"4": Color("#B40000"), "14": Color("#FAC80A"), "15": Color("#F4F4F4"),
 	"25": Color("#D67923"), "71": Color("#969696"), "72": Color("#646464"),
+	"47": Color("#FCFCFC80"),
 }
+
+static var _catalogue: Dictionary
+
+
+static func catalogue() -> Dictionary:
+	if _catalogue.is_empty():
+		_catalogue = JSON.parse_string(FileAccess.get_file_as_string(CATALOGUE_PATH))
+	return _catalogue
+
+
+static func colour(code: String) -> Color:
+	return COLOURS.get(code, Color.GRAY)
+
+
+static func make_part(id: String, colour_code: String, placement: Transform3D) -> CarData.Part:
+	var part := CarData.Part.new()
+	part.id = id
+	part.spec = catalogue()[id]
+	part.where = "part '%s'" % id
+	part.colour_code = colour_code
+	part.colour = colour(colour_code)
+	part.size = _vector(part.spec.size) * METRES_PER_LDU
+	part.mass = part.spec.mass_g * KG_PER_GRAM
+	place_part(part, placement)
+	return part
+
+
+static func place_part(part: CarData.Part, placement: Transform3D) -> void:
+	part.placement = placement
+	part.transform = TO_GODOT * placement * TO_GODOT.affine_inverse()
+	part.centre = TO_GODOT * (placement * _vector(part.spec.centre))
+
+
+static func make_car(name: String, parts: Array[CarData.Part]) -> CarData:
+	var car := CarData.new()
+	car.name = name
+	car.parts = parts
+	_add_totals(car)
+	_pair_wheels(car)
+	return car
+
+
+static func save_car(path: String, parts: Array[CarData.Part]) -> Error:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return FileAccess.get_open_error()
+	file.store_line("0 " + path.get_file().get_basename())
+	file.store_line("0 Name: " + path.get_file())
+	for part in parts:
+		var p := part.placement
+		var numbers: Array[float] = [p.origin.x, p.origin.y, p.origin.z]
+		for row in 3:
+			for column in 3:
+				numbers.append(p.basis[column][row])
+		var fields := numbers.map(func(n: float) -> String: return String.num(n, 4))
+		file.store_line("1 %s %s %s.dat" % [part.colour_code, " ".join(fields), part.id])
+	return OK
 
 
 static func load_car(path: String) -> CarData:
@@ -23,8 +87,8 @@ static func load_car(path: String) -> CarData:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		_warn(car, "%s: cannot open file" % path)
+		push_warning(car.warnings[0])
 		return car
-	var catalogue: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CATALOGUE_PATH))
 
 	var line_number := 0
 	while not file.eof_reached():
@@ -37,23 +101,17 @@ static func load_car(path: String) -> CarData:
 			_warn(car, "%s: malformed part line, skipped" % where)
 			continue
 		var id := " ".join(fields.slice(14)).to_lower().trim_suffix(".dat")
-		if not catalogue.has(id):
+		if not catalogue().has(id):
 			_warn(car, "%s: unknown part '%s', skipped" % [where, id])
 			continue
-		var spec: Dictionary = catalogue[id]
-		var part := CarData.Part.new()
-		part.id = id
-		part.spec = spec
+		var part := make_part(id, fields[1], LDrawLibrary.placement_from(fields))
 		part.where = where
-		part.transform = _to_godot(fields)
-		part.centre = part.transform * _ldraw_vector(spec.centre)
-		part.size = _vector(spec.size) * METRES_PER_LDU
-		part.mass = spec.mass_g * KG_PER_GRAM
-		part.colour = COLOURS.get(fields[1], Color.GRAY)
 		car.parts.append(part)
 
 	_add_totals(car)
 	_pair_wheels(car)
+	for warning in car.warnings:
+		push_warning(warning)
 	return car
 
 
@@ -86,6 +144,9 @@ static func _pair_wheels(car: CarData) -> void:
 			_warn(car, "%s: tyre '%s' does not fit wheel '%s', so it will not drive"
 					% [tyre.where, tyre.id, rim.id])
 			continue
+		if absf(rim.transform.basis.z.x) < 0.9:
+			_warn(car, "%s: wheel '%s' points sideways, so it will not drive" % [rim.where, rim.id])
+			continue
 		var wheel := CarData.Wheel.new()
 		wheel.position = tyre.centre
 		wheel.radius = tyre.size.y / 2.0
@@ -96,24 +157,6 @@ static func _pair_wheels(car: CarData) -> void:
 		car.wheels.append(wheel)
 	for tyre: CarData.Part in tyres:
 		_warn(car, "%s: tyre '%s' is not on a wheel" % [tyre.where, tyre.id])
-
-
-## LDraw has -Y up and Godot has +Y up. Flipping Y and Z together is a half turn
-## about X, so nothing is mirrored. The front of a car is -Z in LDraw, +Z in Godot.
-static func _to_godot(fields: PackedStringArray) -> Transform3D:
-	var n: Array[float] = []
-	for field in fields.slice(2, 14):
-		n.append(field.to_float())
-	# LDraw lists the matrix by row; Basis takes columns.
-	var basis := Basis(
-			Vector3(n[3], -n[6], -n[9]),
-			Vector3(-n[4], n[7], n[10]),
-			Vector3(-n[5], n[8], n[11]))
-	return Transform3D(basis, _ldraw_vector(n.slice(0, 3)))
-
-
-static func _ldraw_vector(v: Array) -> Vector3:
-	return Vector3(v[0], -v[1], -v[2]) * METRES_PER_LDU
 
 
 static func _vector(v: Array) -> Vector3:
@@ -129,4 +172,3 @@ static func _all_numbers(fields: PackedStringArray) -> bool:
 
 static func _warn(car: CarData, message: String) -> void:
 	car.warnings.append(message)
-	push_warning(message)

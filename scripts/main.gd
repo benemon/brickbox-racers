@@ -1,12 +1,9 @@
 extends Node3D
 
-const CAR_FILES: Array[String] = [
-	"res://cars/low_light.ldr", "res://cars/tall_heavy.ldr", "res://cars/low_light_offroad.ldr"]
 const START := Vector3(30, 0, 0)
 const CONES_PER_SIDE := 36
 
 var car: Car
-var _car_index := 0
 
 @onready var _camera: ChaseCamera = $Camera
 @onready var _label: Label = $HUD/Label
@@ -25,22 +22,18 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	_label.text = "%s\n%d kg, centre of gravity %.2f m up\n%d km/h\n\nWASD to drive, Tab to swap car" % [
+	_label.text = "%s\n%d kg, centre of gravity %.2f m up\n%d km/h\n\nWASD to drive, Esc for the garage" % [
 		car.data.name, car.mass, car.ride_height(),
 		absf(car.forward_speed()) * 3.6]
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("swap_car"):
-		_car_index = (_car_index + 1) % CAR_FILES.size()
-		var old := car
-		remove_child(old)
-		_spawn(old.position, old.basis.z)
-		old.queue_free()
+	if event.is_action_pressed("to_garage"):
+		get_tree().change_scene_to_file("res://scenes/garage.tscn")
 
 
 func _spawn(where: Vector3, heading: Vector3) -> void:
-	car = Car.new(LdrLoader.load_car(CAR_FILES[_car_index]))
+	car = Car.new(LdrLoader.load_car(Garage.car_path))
 	add_child(car)
 	car.place(where, heading)
 	_camera.target = car

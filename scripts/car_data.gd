@@ -7,6 +7,11 @@ class Part:
 	var spec: Dictionary
 	## File and line number, for warnings.
 	var where: String
+	## LDraw colour code.
+	var colour_code: String
+	## Where the part is in the file: LDraw axes, in LDU.
+	var placement: Transform3D
+	## The same in Godot axes and metres.
 	var transform: Transform3D
 	var centre: Vector3
 	var size: Vector3

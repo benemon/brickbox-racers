@@ -20,6 +20,10 @@ func _run() -> void:
 
 	_check_models()
 
+	_check_clipping()
+	await _check_garage()
+
+	Garage.car_path = "res://cars/low_light.ldr"
 	var low := await _measure("res://cars/low_light.ldr")
 	var tall := await _measure("res://cars/tall_heavy.ldr")
 	var offroad := await _measure("res://cars/low_light_offroad.ldr")
@@ -114,12 +118,223 @@ func _check_models() -> void:
 	if not DirAccess.dir_exists_absolute(LDrawLibrary.ROOT):
 		print("SKIP: no LDraw library, so models are not checked")
 		return
-	var catalogue: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(LdrLoader.CATALOGUE_PATH))
-	for id: String in catalogue:
-		var spec: Dictionary = catalogue[id]
+	for id: String in LdrLoader.catalogue():
+		var spec: Dictionary = LdrLoader.catalogue()[id]
 		var size := Vector3(spec.size[0], spec.size[1], spec.size[2]) * LdrLoader.METRES_PER_LDU
 		var centre := Vector3(spec.centre[0], -spec.centre[1], -spec.centre[2]) * LdrLoader.METRES_PER_LDU
 		var mesh := LDrawLibrary.mesh(id)
 		# Studs and pins stick out of the box, so the model may be larger. 1 LDU of tolerance.
 		_check("model of %s matches its catalogue box" % id, mesh != null
 				and mesh.get_aabb().grow(LdrLoader.METRES_PER_LDU).encloses(AABB(centre - size / 2.0, size)))
+
+
+func _check_clipping() -> void:
+	if not LDrawLibrary.is_installed():
+		print("SKIP: no LDraw library, so clipping is not checked")
+		return
+	for file in DirAccess.get_files_at("res://cars/"):
+		var build := Build.new()
+		build.parts = LdrLoader.load_car("res://cars/" + file).parts
+		var clashes := 0
+		for i in build.parts.size():
+			for j in i:
+				if Build.clash(build.parts[i], build.parts[j]):
+					clashes += 1
+		_check("%s has no overlapping parts" % file, clashes == 0)
+		# Lifting a part that touches nothing takes everything else that is loose.
+		var stray := LdrLoader.make_part("3001", "4", Transform3D(Basis.IDENTITY, Vector3(0, 1000, 0)))
+		build.parts.append(stray)
+		_check("%s is all clipped together" % file, build.lift(stray) == [stray])
+
+	_check("2 x 4 brick clips onto studs", _joins("3001", "3001", Vector3(0, -24, 0)))
+	_check("bricks do not clip half a stud off", not _joins("3001", "3001", Vector3(10, -24, 0)))
+	_check("bricks do not clip through each other", not _joins("3001", "3001", Vector3(0, -16, 0)))
+	_check("bricks side by side are not clipped", not _joins("3001", "3001", Vector3(80, 0, 0)))
+	_check("a clipped brick may not overlap its neighbour",
+			not _joins("3001", "3001", Vector3(0, -24, 0), "3003", Vector3(-20, -24, 0)))
+	_check("a clipped plate may not sit on a stud it has no socket for",
+			not _joins("3001", "3034", Vector3(40, -8, 0), "3003", Vector3(70, 0, 0)))
+	_check("the same plate clips once the stud lines up",
+			_joins("3001", "3034", Vector3(40, -8, 0), "3003", Vector3(80, 0, 0)))
+	_check("1 x 1 brick clips onto a stud", _joins("3001", "3005", Vector3(10, -24, 10)))
+	_check("one stud clips inside a tube", _joins("3001", "3040b", Vector3(0, 24, 0)))
+	_check("2 x 8 plate has nothing to clip to on a tyre", not _finds_spot("18977", "3034"))
+	_check("small tyre fits a small wheel only",
+			_finds_spot("4624", "59895") and not _finds_spot("66727", "59895"))
+	_check("small pin holds a small wheel only",
+			_finds_spot("4600", "4624") and not _finds_spot("4600", "66727"))
+
+
+func _joins(placed: String, held: String, at: Vector3, neighbour := "", neighbour_at := Vector3.ZERO) -> bool:
+	var build := Build.new()
+	build.parts = [LdrLoader.make_part(placed, "4", Transform3D.IDENTITY)]
+	if neighbour:
+		build.parts.append(LdrLoader.make_part(neighbour, "4", Transform3D(Basis.IDENTITY, neighbour_at)))
+	return build.can_add([LdrLoader.make_part(held, "4", Transform3D(Basis.IDENTITY, at))])
+
+
+func _finds_spot(placed: String, held: String) -> bool:
+	var build := Build.new()
+	build.parts = [LdrLoader.make_part(placed, "4", Transform3D.IDENTITY)]
+	var part := LdrLoader.make_part(held, "4", Transform3D.IDENTITY)
+	return build.find_spot([part], part, Vector3.ZERO) != null
+
+
+## Builds a car from nothing with pointer and key events, races it and comes back.
+func _check_garage() -> void:
+	if not LDrawLibrary.is_installed():
+		return
+	var path := Garage.CARS_FOLDER + "check car.ldr"
+	DirAccess.remove_absolute(path)
+	Garage.car_path = ""
+	root.size = Vector2i(1280, 720)
+	change_scene_to_file("res://scenes/garage.tscn")
+	await _wait(0.1)
+	var garage: Garage = current_scene
+	_check("garage starts from nothing", garage.build.parts.is_empty())
+	for kind: String in ["pin", "mount", "fits"]:
+		var sizes := LdrLoader.catalogue().values().filter(
+				func(spec: Dictionary) -> bool: return spec.has(kind) and spec.get("mount") != "technic_axle"
+				).map(func(spec: Dictionary) -> float: return spec.size[0])
+		var sorted := sizes.duplicate()
+		sorted.sort()
+		_check("tray lists parts with '%s' from small to large" % kind, sizes == sorted and sizes.size() > 1)
+
+	garage.take("3034")
+	_press("turn_part_left")
+	await _click(garage, Vector3.ZERO)
+	_check_camera(garage)
+	garage._pitch = -0.5
+	for z: float in [-60.0, 60.0]:
+		garage.take("40687")
+		await _click(garage, Vector3(0, 8, z))
+	garage._pitch = 0.3
+	for side: float in [-1.0, 1.0]:
+		garage._yaw = side * 1.2
+		for z: float in [-60.0, 60.0]:
+			garage.take("66727")
+			await _click(garage, Vector3(side * 40, 12, z))
+			garage.take("18977")
+			await _click(garage, Vector3(side * 60, 18, z))
+	garage._pitch = 0.8
+	garage.take("2877")
+	await _click(garage, Vector3(0, 0, 50))
+	_check("car built by pointer has 12 parts", garage.build.parts.size() == 12)
+	_check("nothing is left in hand", garage.held.is_empty())
+
+	var view := garage._camera.global_transform
+	await _click(garage, Vector3(0, -24, 50))
+	_check("clicking a part picks it up", garage.held.size() == 1 and garage.build.parts.size() == 11)
+	_press("bin_part")
+	_check("binned part is gone", garage.held.is_empty() and garage.build.parts.size() == 11)
+	_press("undo")
+	_check("undo brings it back", garage.build.parts.size() == 12)
+
+	var on_engine := _on_screen(garage, Vector3(0, -24, 50))
+	var on_tray := garage._tray.get_global_rect().get_center()
+	await _drag(on_engine, on_tray)
+	_check("dragging a part to the tray bins it", garage.held.is_empty() and garage.build.parts.size() == 11)
+	await _drag(_tray_button(garage, "Engine"), _on_screen(garage, Vector3(0, -8, 50)))
+	_check("dragging a part from the tray clips it on",
+			garage.held.is_empty() and garage.build.parts.size() == 12)
+	_check("handling parts leaves the camera alone", garage._camera.global_transform.is_equal_approx(view))
+
+	garage._name_box.text = "check car"
+	garage._race()
+	await _wait(1.0)
+	var car: Car = current_scene.car
+	_check("race loads the garage's car", car.data.parts.size() == 12 and car.data.wheels.size() == 4
+			and car.data.warnings.is_empty())
+	Input.action_press("accelerate")
+	await _wait(2.0)
+	_check("built car drives", car.forward_speed() > 3.0)
+	Input.action_release("accelerate")
+	_press("to_garage")
+	await _wait(0.1)
+	_check("garage reopens the same car", current_scene is Garage and current_scene.build.parts.size() == 12)
+	current_scene._start_new()
+	current_scene.build.parts.append(LdrLoader.make_part("3001", "4", Transform3D.IDENTITY))
+	current_scene._name_box.text = "check car"
+	_check("saving will not replace another car", not current_scene.save())
+	current_scene._start_new()
+	DirAccess.remove_absolute(path)
+
+	unload_current_scene()
+	await process_frame
+
+
+func _check_camera(garage: Garage) -> void:
+	var yaw := garage._yaw
+	var pitch := garage._pitch
+	var height := garage._centre.y
+	var distance := garage._distance
+	var swipe := InputEventPanGesture.new()
+	swipe.position = Vector2(100, 400)
+	swipe.delta = Vector2(3, -2)
+	root.push_input(swipe)
+	_check("scrolling only moves the camera up", garage._centre.y > height and garage._yaw == yaw
+			and garage._pitch == pitch and garage._distance == distance)
+	height = garage._centre.y
+	swipe.shift_pressed = true
+	root.push_input(swipe)
+	_check("shift-scrolling only zooms", garage._distance != distance and garage._centre.y == height)
+
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.position = Vector2(100, 400)
+	press.pressed = true
+	root.push_input(press)
+	var drag := InputEventMouseMotion.new()
+	drag.position = Vector2(150, 400)
+	drag.relative = Vector2(50, 0)
+	drag.button_mask = MOUSE_BUTTON_MASK_LEFT
+	root.push_input(drag)
+	_check("dragging empty space turns the camera", garage._yaw != yaw and garage._centre.y == height)
+	press.pressed = false
+	root.push_input(press)
+	garage._yaw = yaw
+	garage._distance = distance
+
+
+func _press(action: String) -> void:
+	var event := InputEventAction.new()
+	event.action = action
+	event.pressed = true
+	root.push_input(event)
+
+
+func _on_screen(garage: Garage, at: Vector3) -> Vector2:
+	return garage._camera.unproject_position(LdrLoader.TO_GODOT * at)
+
+
+## Opens the tab a part is in and finds its button.
+func _tray_button(garage: Garage, label: String) -> Vector2:
+	for button: Button in garage._tray.find_children("*", "Button", true, false):
+		if button.text == label:
+			var tabs: TabContainer = garage._tray.find_children("*", "TabContainer", true, false)[0]
+			for i in tabs.get_tab_count():
+				if tabs.get_tab_control(i).is_ancestor_of(button):
+					tabs.current_tab = i
+			return button.get_global_rect().get_center()
+	return Vector2.ZERO
+
+
+## Clicks on a point given in LDU.
+func _click(garage: Garage, at: Vector3) -> void:
+	garage._place_camera()
+	var where := _on_screen(garage, at)
+	await _drag(where, where)
+
+
+func _drag(from: Vector2, to: Vector2) -> void:
+	for step: Array in [[from, true], [to, false]]:
+		var move := InputEventMouseMotion.new()
+		move.position = step[0]
+		root.push_input(move)
+		await process_frame
+		var button := InputEventMouseButton.new()
+		button.button_index = MOUSE_BUTTON_LEFT
+		button.position = step[0]
+		button.pressed = step[1]
+		root.push_input(button)
+		await process_frame

@@ -3,7 +3,7 @@ config_version=5
 [application]
 
 config/name="Brick Racer"
-run/main_scene="res://scenes/main.tscn"
+run/main_scene="res://scenes/garage.tscn"
 config/features=PackedStringArray("4.8")
 
 [display]
@@ -29,9 +29,25 @@ steer_right={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"physical_keycode":68)]
 }
-swap_car={
+to_garage={
 "deadzone": 0.2,
-"events": [Object(InputEventKey,"physical_keycode":4194306)]
+"events": [Object(InputEventKey,"physical_keycode":4194305)]
+}
+turn_part_left={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":65)]
+}
+turn_part_right={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":68)]
+}
+bin_part={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":4194308), Object(InputEventKey,"physical_keycode":4194312)]
+}
+undo={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"command_or_control_autoremap":true,"physical_keycode":90)]
 }
 
 [physics]

@@ -49,11 +49,14 @@ func _init(car_data: CarData) -> void:
 			_add_body_part(part)
 
 
-## Height of the centre of gravity when its wheels rest on the ground.
+## Height of the centre of gravity when the car rests on the ground.
 func ride_height() -> float:
 	var height := 0.0
 	for wheel in data.wheels:
 		height = maxf(height, wheel.radius - wheel.position.y + data.centre_of_gravity.y)
+	for child in get_children():
+		if child is CollisionShape3D:
+			height = maxf(height, child.shape.size.y / 2.0 - child.position.y)
 	return height
 
 
@@ -137,7 +140,8 @@ func _add_wheel(wheel: CarData.Wheel, is_front: bool) -> void:
 	node.use_as_steering = is_front
 	node.use_as_traction = not is_front
 	for part in wheel.parts:
-		var visual := _visual(part, wheel.position)
+		var visual := PartVisual.new(part)
+		visual.position -= wheel.position
 		# The engine mirrors wheel nodes along Z as it moves them, so mirror back.
 		visual.transform = Transform3D.FLIP_Z * visual.transform
 		node.add_child(visual)
@@ -146,29 +150,12 @@ func _add_wheel(wheel: CarData.Wheel, is_front: bool) -> void:
 
 
 func _add_body_part(part: CarData.Part) -> void:
-	add_child(_visual(part, data.centre_of_gravity))
+	var visual := PartVisual.new(part)
+	visual.position -= data.centre_of_gravity
+	add_child(visual)
 	var shape := BoxShape3D.new()
 	shape.size = part.size
 	var collision := CollisionShape3D.new()
 	collision.shape = shape
 	collision.transform = Transform3D(part.transform.basis, part.centre - data.centre_of_gravity)
 	add_child(collision)
-
-
-func _visual(part: CarData.Part, parent_position: Vector3) -> MeshInstance3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = part.colour
-	material.roughness = 0.9 if part.spec.role == "tyre" else 0.25
-	# LDraw files mix winding directions, so draw both sides.
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var visual := MeshInstance3D.new()
-	visual.material_override = material
-	visual.mesh = LDrawLibrary.mesh(part.id)
-	visual.transform = part.transform
-	if visual.mesh == null:
-		var box := BoxMesh.new()
-		box.size = part.size
-		visual.mesh = box
-		visual.transform.origin = part.centre
-	visual.position -= parent_position
-	return visual
