@@ -1,0 +1,36 @@
+class_name CarData
+extends RefCounted
+## What the loader works out about a car. Godot axes, metres and kilograms.
+
+class Part:
+	var id: String
+	var spec: Dictionary
+	## File and line number, for warnings.
+	var where: String
+	var transform: Transform3D
+	var centre: Vector3
+	var size: Vector3
+	var mass: float
+	var colour: Color
+
+
+class Wheel:
+	var position: Vector3
+	var radius: float
+	var grip_tarmac: float
+	var grip_rough: float
+	## Drag as a fraction of the weight on the wheel.
+	var rolling_resistance: float
+	var parts: Array[Part]
+
+
+var name: String
+var parts: Array[Part] = []
+var wheels: Array[Wheel] = []
+var mass := 0.0
+var centre_of_gravity := Vector3.ZERO
+## Watts.
+var engine_power := 0.0
+## Litres.
+var fuel_capacity := 0.0
+var warnings: PackedStringArray = []

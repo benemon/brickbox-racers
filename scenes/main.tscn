@@ -1,0 +1,62 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="main"]
+[ext_resource type="Script" path="res://scripts/chase_camera.gd" id="camera"]
+
+[sub_resource type="WorldBoundaryShape3D" id="ground_shape"]
+
+[sub_resource type="Shader" id="ground_shader"]
+code = "shader_type spatial;
+uniform vec2 oval;
+uniform float half_width;
+varying vec3 world;
+void vertex() { world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec2 tile = floor(world.xz / 4.0);
+	float odd = mod(tile.x + tile.y, 2.0);
+	bool tarmac = length(world.xz / (oval + half_width)) <= 1.0 && length(world.xz / (oval - half_width)) >= 1.0;
+	vec3 base = tarmac ? vec3(0.16, 0.16, 0.18) : vec3(0.22, 0.42, 0.22);
+	ALBEDO = base * (1.0 + 0.15 * odd);
+}"
+
+[sub_resource type="ShaderMaterial" id="ground_material"]
+shader = SubResource("ground_shader")
+
+[sub_resource type="PlaneMesh" id="ground_mesh"]
+size = Vector2(600, 600)
+material = SubResource("ground_material")
+
+[sub_resource type="Environment" id="environment"]
+background_mode = 1
+background_color = Color(0.55, 0.75, 0.95, 1)
+ambient_light_source = 2
+ambient_light_color = Color(1, 1, 1, 1)
+ambient_light_energy = 0.5
+
+[node name="Main" type="Node3D"]
+script = ExtResource("main")
+
+[node name="Ground" type="StaticBody3D" parent="."]
+
+[node name="Mesh" type="MeshInstance3D" parent="Ground"]
+mesh = SubResource("ground_mesh")
+
+[node name="Collision" type="CollisionShape3D" parent="Ground"]
+shape = SubResource("ground_shape")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.8, 0.35, -0.49, 0, 0.81, 0.58, 0.6, -0.47, 0.65, 0, 20, 0)
+shadow_enabled = true
+
+[node name="Environment" type="WorldEnvironment" parent="."]
+environment = SubResource("environment")
+
+[node name="Camera" type="Camera3D" parent="."]
+script = ExtResource("camera")
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="Label" type="Label" parent="HUD"]
+offset_left = 16.0
+offset_top = 12.0
+theme_override_font_sizes/font_size = 22
