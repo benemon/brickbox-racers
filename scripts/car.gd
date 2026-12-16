@@ -137,13 +137,16 @@ func _add_wheel(wheel: CarData.Wheel, is_front: bool) -> void:
 	node.use_as_steering = is_front
 	node.use_as_traction = not is_front
 	for part in wheel.parts:
-		node.add_child(_box(part, wheel.position))
+		var visual := _visual(part, wheel.position)
+		# The engine mirrors wheel nodes along Z as it moves them, so mirror back.
+		visual.transform = Transform3D.FLIP_Z * visual.transform
+		node.add_child(visual)
 	add_child(node)
 	_wheels[node] = wheel
 
 
 func _add_body_part(part: CarData.Part) -> void:
-	add_child(_box(part, data.centre_of_gravity))
+	add_child(_visual(part, data.centre_of_gravity))
 	var shape := BoxShape3D.new()
 	shape.size = part.size
 	var collision := CollisionShape3D.new()
@@ -152,13 +155,20 @@ func _add_body_part(part: CarData.Part) -> void:
 	add_child(collision)
 
 
-func _box(part: CarData.Part, parent_position: Vector3) -> MeshInstance3D:
+func _visual(part: CarData.Part, parent_position: Vector3) -> MeshInstance3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = part.colour
-	var mesh := BoxMesh.new()
-	mesh.size = part.size
-	mesh.material = material
-	var box := MeshInstance3D.new()
-	box.mesh = mesh
-	box.transform = Transform3D(part.transform.basis, part.centre - parent_position)
-	return box
+	material.roughness = 0.9 if part.spec.role == "tyre" else 0.25
+	# LDraw files mix winding directions, so draw both sides.
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var visual := MeshInstance3D.new()
+	visual.material_override = material
+	visual.mesh = LDrawLibrary.mesh(part.id)
+	visual.transform = part.transform
+	if visual.mesh == null:
+		var box := BoxMesh.new()
+		box.size = part.size
+		visual.mesh = box
+		visual.transform.origin = part.centre
+	visual.position -= parent_position
+	return visual

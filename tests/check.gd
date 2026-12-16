@@ -18,6 +18,8 @@ func _run() -> void:
 	var missing := LdrLoader.load_car("res://cars/no_such_car.ldr")
 	_check("missing file warns", missing.warnings.size() == 1)
 
+	_check_models()
+
 	var low := await _measure("res://cars/low_light.ldr")
 	var tall := await _measure("res://cars/tall_heavy.ldr")
 	var offroad := await _measure("res://cars/low_light_offroad.ldr")
@@ -105,3 +107,19 @@ func _wait(seconds: float) -> void:
 func _check(what: String, ok: bool) -> void:
 	print("%s: %s" % ["PASS" if ok else "FAIL", what])
 	_failed = _failed or not ok
+
+
+func _check_models() -> void:
+	_check("part missing from the library has no mesh", LDrawLibrary.mesh("no-such-part") == null)
+	if not DirAccess.dir_exists_absolute(LDrawLibrary.ROOT):
+		print("SKIP: no LDraw library, so models are not checked")
+		return
+	var catalogue: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(LdrLoader.CATALOGUE_PATH))
+	for id: String in catalogue:
+		var spec: Dictionary = catalogue[id]
+		var size := Vector3(spec.size[0], spec.size[1], spec.size[2]) * LdrLoader.METRES_PER_LDU
+		var centre := Vector3(spec.centre[0], -spec.centre[1], -spec.centre[2]) * LdrLoader.METRES_PER_LDU
+		var mesh := LDrawLibrary.mesh(id)
+		# Studs and pins stick out of the box, so the model may be larger. 1 LDU of tolerance.
+		_check("model of %s matches its catalogue box" % id, mesh != null
+				and mesh.get_aabb().grow(LdrLoader.METRES_PER_LDU).encloses(AABB(centre - size / 2.0, size)))
