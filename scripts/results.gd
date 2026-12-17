@@ -9,11 +9,14 @@ const FONT_SIZE := 26
 var _race: Race
 var _rows: GridContainer
 var _podium: Button
+## With one, their row is gold. With more, the winner's is.
+var _players: int
 
 
-## "race" is null after a time trial.
-func _init(title: String, race: Race) -> void:
+## "race" is null after a time trial. "way_back" is a caption, a colour and what it does.
+func _init(title: String, race: Race, players: int, way_back: Array) -> void:
 	_race = race
+	_players = players
 	layer = 2
 	var panel := PanelContainer.new()
 	var back := StyleBoxFlat.new()
@@ -41,8 +44,7 @@ func _init(title: String, race: Race) -> void:
 		get_tree().reload_current_scene())
 	column.add_child(again)
 	again.ready.connect(again.grab_focus)
-	column.add_child(BrickButton.new("Garage", "4", func() -> void:
-		get_tree().change_scene_to_file("res://scenes/garage.tscn")))
+	column.add_child(BrickButton.new(way_back[0], way_back[1], way_back[2]))
 
 
 func _add_rows(column: VBoxContainer) -> void:
@@ -72,7 +74,7 @@ func _process(_delta: float) -> void:
 		for column in row.size():
 			var cell: Label = _rows.get_child(i * row.size() + column)
 			cell.text = row[column]
-			cell.modulate = Color.GOLD if racer == _race.racers[0] else Color.WHITE
+			cell.modulate = Color.GOLD if racer == (_race.racers[0] if _players == 1 else order[0]) else Color.WHITE
 
 
 ## The button has done its job.

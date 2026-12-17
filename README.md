@@ -47,6 +47,10 @@ stops the game: resume, rebuild the car, restart, or go back to the garage. The 
 right corner shows every car; yours is red. The look, scroll and zoom controls work
 there too.
 
+Rivals, on the main menu, is a race for two on one screen, each with their own half.
+The left player drives with W/A/S/D or the first controller, the right with the arrow keys
+or the second. Nothing from it is kept in a saved game.
+
 A race is against one to three rivals, over the number of laps picked in the garage. The
 big number is your place. The first three home stand on the podium. A time trial has
 no rivals and no end. A test drive has no clock, and the car can go anywhere; it shows

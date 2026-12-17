@@ -40,6 +40,8 @@ var lost := Node.new()
 var road := AudioStreamPlayer3D.new()
 ## Whether putting the car back leaves it as it is, rather than whole.
 var keeps_damage := false
+## What the names of the keys that drive it end in, when two share the screen.
+var keys := ""
 ## The car as it was built in the garage.
 var _whole: CarData
 var _whole_structure: Structure
@@ -171,7 +173,8 @@ func _sound_road(delta: float) -> void:
 ## The pedal, with less than nothing for the brake, and the steering, with left as
 ## more than nothing.
 func _controls() -> Vector2:
-	return Vector2(Input.get_axis("brake", "accelerate"), Input.get_axis("steer_right", "steer_left"))
+	return Vector2(Input.get_axis("brake" + keys, "accelerate" + keys),
+			Input.get_axis("steer_right" + keys, "steer_left" + keys))
 
 
 func _drive(delta: float) -> void:

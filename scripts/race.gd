@@ -6,8 +6,9 @@ const SECONDS_TO_GO := 3.0
 ## A rival that has not moved for this long is out, if wrecks are.
 const SECONDS_STOPPED := 10.0
 
-## The player's car is first.
+## The players' cars are first.
 var racers: Array[Racer] = []
+var players := 1
 var laps := 3
 ## Whether a wrecked car is out of the race.
 var is_mean := false
@@ -25,7 +26,8 @@ func _physics_process(delta: float) -> void:
 	if was < 0.0 and clock >= 0.0:
 		for racer in racers:
 			racer.driven_by = Racer.Hands.ITSELF
-		racers[0].driven_by = Racer.Hands.PLAYER
+		for i in players:
+			racers[i].driven_by = Racer.Hands.PLAYER
 	for racer in _still_racing():
 		if racer.along >= laps * Track.length():
 			times[racer] = clock

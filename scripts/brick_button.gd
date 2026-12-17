@@ -2,9 +2,9 @@ class_name BrickButton
 extends Button
 ## A row of bricks with its caption on the front, in letter tiles.
 
-const SIZE := Vector2(504, 68)
+const SIZE := Vector2(588, 68)
 ## The length of the row, in studs.
-const STUDS := 12
+const STUDS := 14
 const STUD := 20.0
 ## A 1 x 1 tile for each letter. The print is silver, which is hard to read, so it is
 ## drawn in white.
@@ -39,11 +39,11 @@ func _init(caption: String, colour: String, action: Callable, scaled := 1.0) -> 
 	icon = _picture(_bricks(caption, colour))
 
 
-## The row as LDraw text: a 1 x 8 and a 1 x 4 brick, and the tiles, sunk into the front
+## The row as LDraw text: a 1 x 8 and a 1 x 6 brick, and the tiles, sunk into the front
 ## so that they look like a sticker.
 static func _bricks(caption: String, colour: String) -> String:
-	var result := "1 %s %f 0 0 1 0 0 0 1 0 0 0 1 3008.dat\n1 %s %f 0 0 1 0 0 0 1 0 0 0 1 3010.dat\n" % [
-			colour, 4.0 * STUD, colour, 10.0 * STUD]
+	var result := "1 %s %f 0 0 1 0 0 0 1 0 0 0 1 3008.dat\n1 %s %f 0 0 1 0 0 0 1 0 0 0 1 3009.dat\n" % [
+			colour, 4.0 * STUD, colour, 11.0 * STUD]
 	var first := (STUDS - caption.length() + 1) / 2.0
 	for i in caption.length():
 		var tile := BLANK if caption[i] == " " else LETTER % caption[i].to_lower()

@@ -1,23 +1,22 @@
 class_name Main
 extends Node3D
 
-enum Mode { RACE, TIME_TRIAL, TEST_DRIVE }
+enum Mode { RACE, TIME_TRIAL, TEST_DRIVE, RIVALS }
 
 const KEYS := "W, S or triggers: accelerate, brake\nA, D or left stick: steer\nDrag: look\nScroll: up, down\nPinch, Shift-scroll: zoom"
 ## Metres behind the start line.
 const START := 4.0
-const SECONDS_OFF_TRACK := 5.0
-const SECONDS_WRECKED := 3.0
+## In Rivals, for each player: what their keys' names end in, their lane, and the colour
+## of their dot on the map.
+const SIDES: Array[Array] = [["_1", 2.8, Color.RED], ["_2", -2.8, Color.DODGER_BLUE]]
+const RIVALS_KEYS := "Left player: W, S, A, D\nRight player: arrow keys\nOr a controller each"
 ## The speed that a test drive times the car to, in km/h.
 const SPRINT := 50.0
 ## Slower than this counts as standing still, in km/h.
 const STANDING := 1.0
-## How long to watch the player cross the line before the podium, or their wreck before
+## How long to watch a player cross the line before the podium, or their wreck before
 ## the other cars.
 const SECONDS_TO_PODIUM := 3.0
-## How long a new position must last before it shows, so that it does not flicker when
-## two cars are side by side.
-const SECONDS_IN_POSITION := 0.25
 ## How long to go slower than this, in km/h, in the garage before building starts again.
 ## Cars roll a long way, so few stand quite still.
 const PARKING := 4.0
@@ -27,36 +26,26 @@ const WAY_OUT := AABB(Vector3(-1.5, 0, -3), Vector3(3, 2, 19))
 
 static var mode := Mode.RACE
 static var race_laps := 3
+## The car of each player in Rivals.
+static var rivals_cars: Array[String] = ["res://cars/Rally car.ldr", "res://cars/Touring car.ldr"]
 
-var car: Racer
-var laps := LapTimer.new()
+## One, or two in Rivals. The left half of the screen is first.
+var players: Array[Player] = []
 ## The race, or null if this is not one.
 var race: Race
 var _results: Results
 var _podium: Podium
 var _best_laps := ConfigFile.new()
-var _off_track_for := 0.0
-var _wrecked_for := 0.0
 var _demolition := Demolition.new()
-## Where the car last was on the track.
-var _left_at := Vector3.ZERO
-var _notice := ""
-var _notice_for := 0.0
-var _new_position_for := 0.0
 ## The best of this test drive: km/h, and seconds from standing to SPRINT.
 var _top_speed := 0.0
 var _best_sprint := 0.0
 ## Seconds since the car last stood still, or INF once it has reached SPRINT.
 var _sprint := INF
-## Whether a test drive has been out of the garage.
-var _has_left := false
 var _parked_for := 0.0
 var _menu: PauseMenu
-
-@onready var _camera: ChaseCamera = $Camera
-@onready var _warning: Label = $HUD/Warning
-@onready var _position: Label = $HUD/Position
-
+## What the race is drawn on when two share the screen.
+var _halves: CanvasLayer
 
 func _enter_tree() -> void:
 	Track.use(Track.TEST if mode == Mode.TEST_DRIVE else Track.chosen)
@@ -68,75 +57,98 @@ func _ready() -> void:
 	# Without the library the studs are unknown, so nothing could hold together.
 	if LDrawLibrary.is_installed():
 		$Circuit.add_scenery(_demolition)
-	var start := Track.at(-START)
 	if mode == Mode.TEST_DRIVE:
 		_add_garage()
-		start = Transform3D.IDENTITY
-	_left_at = start.origin
-	car = Racer.new(LdrLoader.load_car(Garage.car_path))
-	car.along = -START
-	_add_car(car, start, Color.RED)
-	_camera.target = car
-	_camera.global_position = start * Vector3(0, 3, -6)
-	_best_laps.load(SavedGame.folder + SavedGame.BEST_LAPS)
-	laps.best = _best_laps.get_value(Track.name, car.data.name, 0.0)
-	var buttons: Array[Array] = [
-		["Restart", "1", get_tree().reload_current_scene],
-		["Garage", "4", get_tree().change_scene_to_file.bind("res://scenes/garage.tscn")],
-	]
-	if not car.keeps_damage:
-		buttons.push_front(["Rebuild", "14", _rebuild])
-	_menu = PauseMenu.new(buttons, KEYS)
-	add_child(_menu)
-	if mode == Mode.RACE:
+	if mode == Mode.RACE or mode == Mode.RIVALS:
+		race = Race.new()
+	if mode == Mode.RIVALS:
+		_add_halves()
+	else:
+		var start := Transform3D.IDENTITY if mode == Mode.TEST_DRIVE else Track.at(-START)
+		_add_player(self, Garage.car_path, start, Color.RED)
+		_best_laps.load(SavedGame.folder + SavedGame.BEST_LAPS)
+		players[0].laps.best = _best_laps.get_value(Track.name, players[0].car.data.name, 0.0)
+	_add_menu()
+	if race:
 		_start_race()
 	else:
-		car.driven_by = Racer.Hands.PLAYER
-	$HUD/Lap.visible = race != null
-	_position.visible = race != null
-	_position.pivot_offset = _position.size / 2.0
-	$HUD/Time.visible = mode != Mode.TEST_DRIVE
-	$HUD/LapTimes.visible = mode == Mode.TIME_TRIAL
-	$HUD/Figures.visible = mode == Mode.TEST_DRIVE
+		players[0].car.driven_by = Racer.Hands.PLAYER
 
 
-func _process(delta: float) -> void:
-	$HUD/Speed.text = "%d km/h" % (absf(car.forward_speed()) * 3.6)
-	$HUD/Time.text = "Time: " + time_text(laps.current)
-	$HUD/LapTimes.text = "Last: %s\nBest: %s" % [_lap_text(laps.last), _lap_text(laps.best)]
-	$HUD/Figures.text = "Top speed: %s\n0 to %d km/h: %s" % ["%d km/h" % _top_speed if _top_speed >= STANDING else "-",
-			SPRINT, "%.1f s" % _best_sprint if _best_sprint > 0.0 else "-"]
-	if race:
-		$HUD/Time.text = "Time: " + time_text(race.times.get(car, maxf(race.clock, 0.0)))
-		$HUD/Lap.text = "Lap %d of %d" % [mini(laps.count + 1, race.laps), race.laps]
-		_show_position(delta)
+func _add_halves() -> void:
+	_halves = CanvasLayer.new()
+	add_child(_halves)
+	var row := HBoxContainer.new()
+	row.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_halves.add_child(row)
+	for i in SIDES.size():
+		var half := HalfScreen.new()
+		row.add_child(half)
+		_add_player(half.view, rivals_cars[i], Track.at(-START, SIDES[i][1]), SIDES[i][2])
+		players[i].car.keys = SIDES[i][0]
+
+
+## "screen" is what their view is drawn in.
+func _add_player(screen: Node, car_path: String, start: Transform3D, dot: Color) -> void:
+	var player: Player = load("res://scenes/player.tscn").instantiate()
+	player.car = Racer.new(LdrLoader.load_car(car_path))
+	player.car.along = -START
+	player.race = race
+	_add_car(player.car, start)
+	screen.add_child(player)
+	players.append(player)
+	player.map.cars[player.car as Car] = dot
+
+
+func _add_menu() -> void:
+	var buttons: Array[Array] = []
+	if not players[0].car.keeps_damage:
+		if mode == Mode.RIVALS:
+			buttons.append(["Rebuild left", "14", players[0].rebuild])
+			buttons.append(["Rebuild right", "14", players[1].rebuild])
+		else:
+			buttons.append(["Rebuild", "14", players[0].rebuild])
+	buttons.append(["Restart", "1", get_tree().reload_current_scene])
+	buttons.append(way_back())
+	_menu = PauseMenu.new(buttons, RIVALS_KEYS if mode == Mode.RIVALS else KEYS)
+	add_child(_menu)
+
+
+## The button that leaves the track: its caption, colour and what it does.
+func way_back() -> Array:
+	if mode == Mode.RIVALS:
+		return ["Main menu", "4", get_tree().change_scene_to_file.bind("res://scenes/main_menu.tscn")]
+	return ["Garage", "4", get_tree().change_scene_to_file.bind("res://scenes/garage.tscn")]
+
+
+func _process(_delta: float) -> void:
+	if mode == Mode.TEST_DRIVE:
+		players[0].show_figures("Top speed: %s\n0 to %d km/h: %s" % ["%d km/h" % _top_speed if _top_speed >= STANDING else "-",
+				SPRINT, "%.1f s" % _best_sprint if _best_sprint > 0.0 else "-"])
 
 
 func _physics_process(delta: float) -> void:
-	_notice_for -= delta
-	if car.driven_by == Racer.Hands.PLAYER:
-		_return_to_track(delta)
-		if mode == Mode.TEST_DRIVE:
-			_measure(delta)
-			_park(delta)
-		else:
-			_time_lap(delta)
+	for player in players:
+		if player.car.driven_by == Racer.Hands.PLAYER:
+			player.return_to_track(delta)
+			if mode == Mode.TEST_DRIVE:
+				_measure(player.car, delta)
+				_park(player, delta)
+			elif player.time_lap(delta) and mode != Mode.RIVALS:
+				_save_best_lap(player)
 	if race:
 		_run_race()
-	elif car.keeps_damage and car.is_wrecked() and _results == null:
-		car.driven_by = Racer.Hands.NOBODY
+	elif players[0].car.keeps_damage and players[0].car.is_wrecked() and _results == null:
+		players[0].car.driven_by = Racer.Hands.NOBODY
 		_show_results("Wrecked")
-	_show_warning()
+	for player in players:
+		player.show_warning(delta)
 
 
-func _time_lap(delta: float) -> void:
-	if laps.step(car.global_position, delta) and laps.last == laps.best:
-		_best_laps.set_value(Track.name, car.data.name, laps.best)
+func _save_best_lap(player: Player) -> void:
+	if player.laps.last == player.laps.best:
+		_best_laps.set_value(Track.name, player.car.data.name, player.laps.best)
 		_best_laps.save(SavedGame.folder + SavedGame.BEST_LAPS)
-	if laps.progress > 0.0:
-		car.along = laps.progress
-	if laps.last == INF and laps.current == 0.0:
-		_say("Missed a corner: lap not counted", 3.0)
 
 
 func _add_garage() -> void:
@@ -151,16 +163,17 @@ func _add_garage() -> void:
 
 
 ## Goes back to building once the car stops in the garage.
-func _park(delta: float) -> void:
+func _park(player: Player, delta: float) -> void:
+	var car := player.car
 	var is_in := Track.GARAGE.has_point(Vector2(car.global_position.x, car.global_position.z))
-	_has_left = _has_left or not is_in
-	var is_parked := _has_left and is_in and not car.is_wrecked() and car.linear_velocity.length() * 3.6 < PARKING
+	player.has_left = player.has_left or not is_in
+	var is_parked := player.has_left and is_in and not car.is_wrecked() and car.linear_velocity.length() * 3.6 < PARKING
 	_parked_for = _parked_for + delta if is_parked else 0.0
 	if _parked_for >= SECONDS_TO_PARK:
 		get_tree().change_scene_to_file("res://scenes/garage.tscn")
 
 
-func _measure(delta: float) -> void:
+func _measure(car: Car, delta: float) -> void:
 	var speed := car.forward_speed() * 3.6
 	_top_speed = maxf(_top_speed, speed)
 	if absf(speed) < STANDING:
@@ -173,29 +186,42 @@ func _measure(delta: float) -> void:
 
 
 func _run_race() -> void:
-	if race.clock < 0.0:
-		_say(str(ceili(-race.clock)), 0.1)
-	elif race.clock < 1.0:
-		_say("Go!", 0.1)
-	if not race.times.has(car) and not race.outs.has(car):
+	for player in players:
+		if race.clock < 0.0:
+			player.say(str(ceili(-race.clock)), 0.1)
+		elif race.clock < 1.0:
+			player.say("Go!", 0.1)
+	if not players.all(func(player: Player) -> bool: return _is_done(player)):
+		for player in players:
+			if _is_done(player):
+				player.say("Wrecked" if race.outs.has(player.car) else "Finished", 0.1)
 		return
+	var car := players[0].car
 	if _results == null:
-		if race.times.has(car) and race.order()[0] == car:
+		if mode == Mode.RACE and race.times.has(car) and race.order()[0] == car:
 			SavedGame.add_win(Track.name)
-		_show_results("Wrecked" if race.outs.has(car) else "")
-	if race.clock < race.times.get(car, race.outs.get(car)) + SECONDS_TO_PODIUM:
+		_show_results("Wrecked" if mode == Mode.RACE and race.outs.has(car) else "")
+	var last: float = players.map(func(player: Player) -> float:
+		return race.times.get(player.car, race.outs.get(player.car))).max()
+	if race.clock < last + SECONDS_TO_PODIUM:
 		return
-	if race.outs.has(car) and not race.outs.has(race.order()[0]):
-		_camera.target = race.order()[0]
+	for player in players:
+		if race.outs.has(player.car) and not race.outs.has(race.order()[0]):
+			player.camera.target = race.order()[0]
 	if _podium == null and race.is_podium_full():
 		_show_podium()
 
 
+func _is_done(player: Player) -> bool:
+	return race.times.has(player.car) or race.outs.has(player.car)
+
+
 func _show_results(title: String) -> void:
 	# There is nothing to rebuild once the race is over.
-	if not car.keeps_damage:
-		_menu.disable("Rebuild")
-	_results = Results.new(title, race)
+	if not players[0].car.keeps_damage:
+		for button: String in ["Rebuild left", "Rebuild right"] if mode == Mode.RIVALS else ["Rebuild"]:
+			_menu.disable(button)
+	_results = Results.new(title, race, players.size(), way_back())
 	_results.podium.connect(_show_podium)
 	add_child(_results)
 
@@ -217,7 +243,10 @@ func _show_podium() -> void:
 	var layer := CanvasLayer.new()
 	layer.add_child(_podium)
 	add_child(layer)
-	$HUD.visible = false
+	if _halves:
+		_halves.visible = false
+	for player in players:
+		player.get_node("HUD").visible = false
 	get_viewport().disable_3d = true
 
 
@@ -225,95 +254,35 @@ func _exit_tree() -> void:
 	get_viewport().disable_3d = false
 
 
-func _show_position(delta: float) -> void:
-	var now := str(race.order().find(car) + 1)
-	_new_position_for = 0.0 if now == _position.text else _new_position_for + delta
-	if _position.text.is_empty():
-		_position.text = now
-	elif _new_position_for >= SECONDS_IN_POSITION:
-		_position.text = now
-		_position.scale = Vector2.ONE * 1.35
-		create_tween().tween_property(_position, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_BACK)
-	_position.modulate = Color.GOLD if _position.text == "1" else Color.WHITE
-
-
-func _return_to_track(delta: float) -> void:
-	if mode == Mode.TEST_DRIVE or Track.is_tarmac(car.global_position):
-		_off_track_for = 0.0
-		_left_at = car.global_position
-	else:
-		_off_track_for += delta
-	_wrecked_for = _wrecked_for + delta if car.is_wrecked() else 0.0
-	if _wrecked_for >= SECONDS_WRECKED and not car.keeps_damage:
-		_rebuild()
-	elif _off_track_for >= SECONDS_OFF_TRACK:
-		_put_back()
-
-
-func _say(text: String, seconds: float) -> void:
-	_notice = text
-	_notice_for = seconds
-
-
-func _show_warning() -> void:
-	var is_playing := car.driven_by == Racer.Hands.PLAYER
-	_warning.visible = true
-	if is_playing and _wrecked_for > 0.0 and not car.keeps_damage:
-		_warning.text = "Rebuild: %d" % ceili(SECONDS_WRECKED - _wrecked_for)
-	elif is_playing and _off_track_for > 0.0:
-		_warning.text = "Return to track: %d" % ceili(SECONDS_OFF_TRACK - _off_track_for)
-	elif _notice_for > 0.0:
-		_warning.text = _notice
-	else:
-		_warning.visible = false
-
-
-func _rebuild() -> void:
-	car.repair()
-	_put_back()
-
-
-func _put_back() -> void:
-	_off_track_for = 0.0
-	_wrecked_for = 0.0
-	var middle := Track.nearest_middle(_left_at)
-	if Track.pit and Track.DRIVE.has_point(Vector2(_left_at.x, _left_at.z)):
-		middle = Transform3D.IDENTITY
-		_has_left = false
-	car.place(middle.origin, middle.basis.z)
-
-
-func _lap_text(seconds: float) -> String:
-	if seconds == 0.0:
-		return "-"
-	return "missed a corner" if seconds == INF else time_text(seconds)
-
-
 static func time_text(seconds: float) -> String:
 	return "%d:%05.2f" % [int(seconds / 60.0), fmod(seconds, 60.0)]
 
 
 func _start_race() -> void:
-	race = Race.new()
 	race.laps = race_laps
-	race.is_mean = SavedGame.is_mean
-	race.racers.append(car)
-	for i in Racer.count:
+	race.players = players.size()
+	race.is_mean = players[0].car.keeps_damage
+	for player in players:
+		race.racers.append(player.car)
+	for i in Racer.count if mode == Mode.RACE else 0:
 		var racer := Racer.new(LdrLoader.load_car(Racer.FOLDER + DirAccess.get_files_at(Racer.FOLDER)[i]))
 		racer.lane = Racer.GRID[i][0]
 		racer.along = -Racer.GRID[i][1]
 		racer.pace = Racer.GRID[i][2]
-		_add_car(racer, Track.at(racer.along, racer.lane), Racer.GRID[i][3])
+		_add_car(racer, Track.at(racer.along, racer.lane))
+		players[0].map.cars[racer as Car] = Racer.GRID[i][3]
 		race.racers.append(racer)
+	for player in players:
+		for other in players:
+			player.map.cars[other.car as Car] = other.map.cars[other.car as Car]
 	for racer in race.racers:
 		racer.cars.assign(race.racers)
 	add_child(race)
 
 
-func _add_car(racer: Racer, spot: Transform3D, dot: Color) -> void:
-	racer.keeps_damage = SavedGame.is_mean and mode != Mode.TEST_DRIVE
+func _add_car(racer: Racer, spot: Transform3D) -> void:
+	racer.keeps_damage = SavedGame.is_mean and mode in [Mode.RACE, Mode.TIME_TRIAL]
 	add_child(racer)
 	racer.place(spot.origin, spot.basis.z)
 	if LDrawLibrary.is_installed():
 		_demolition.watch(racer)
-	$HUD/MiniMap.cars[racer] = dot

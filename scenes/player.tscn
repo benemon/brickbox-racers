@@ -1,0 +1,102 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/player.gd" id="player"]
+[ext_resource type="Script" path="res://scripts/chase_camera.gd" id="camera"]
+[ext_resource type="Script" path="res://scripts/mini_map.gd" id="mini_map"]
+
+[node name="Player" type="Node3D"]
+script = ExtResource("player")
+
+[node name="Camera" type="Camera3D" parent="."]
+script = ExtResource("camera")
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="Time" type="Label" parent="HUD"]
+offset_left = 20.0
+offset_top = 12.0
+offset_right = 400.0
+offset_bottom = 48.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 8
+theme_override_font_sizes/font_size = 26
+
+[node name="LapTimes" type="Label" parent="HUD"]
+offset_left = 20.0
+offset_top = 48.0
+offset_right = 400.0
+offset_bottom = 120.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 8
+theme_override_font_sizes/font_size = 26
+
+[node name="Figures" type="Label" parent="HUD"]
+offset_left = 20.0
+offset_top = 122.0
+offset_right = 400.0
+offset_bottom = 194.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 8
+theme_override_font_sizes/font_size = 26
+
+[node name="Lap" type="Label" parent="HUD"]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 20.0
+offset_top = -108.0
+offset_right = 400.0
+offset_bottom = -72.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 8
+theme_override_font_sizes/font_size = 26
+
+[node name="Speed" type="Label" parent="HUD"]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 20.0
+offset_top = -72.0
+offset_right = 400.0
+offset_bottom = -16.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 10
+theme_override_font_sizes/font_size = 40
+
+[node name="Position" type="Label" parent="HUD"]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -260.0
+offset_top = -250.0
+offset_right = -20.0
+offset_bottom = 0.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 28
+theme_override_font_sizes/font_size = 180
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="MiniMap" type="Control" parent="HUD"]
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -276.0
+offset_top = 16.0
+offset_right = -16.0
+offset_bottom = 276.0
+mouse_filter = 2
+script = ExtResource("mini_map")
+
+[node name="Warning" type="Label" parent="HUD"]
+visible = false
+anchors_preset = 10
+anchor_right = 1.0
+offset_top = 290.0
+offset_bottom = 370.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 12
+theme_override_font_sizes/font_size = 56
+horizontal_alignment = 1

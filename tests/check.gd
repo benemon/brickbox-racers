@@ -58,6 +58,7 @@ func _run() -> void:
 	await _check_return_to_track()
 	await _check_test_drive()
 	await _check_mean()
+	await _check_two_players()
 	await _check_controller()
 	if LDrawLibrary.is_installed():
 		await _check_crash_camera()
@@ -142,11 +143,11 @@ func _menu_button(menu: Node, text: String) -> Button:
 
 ## Puts another car in the race, and takes the scenery out of its way.
 func _test_drive(world: Node3D, car: Car) -> void:
-	world.get_node("HUD/MiniMap").cars = {car: Color.RED} as Dictionary[Car, Color]
-	world.car.queue_free()
-	world.car = car
+	world.players[0].map.cars = {car: Color.RED} as Dictionary[Car, Color]
+	world.players[0].car.queue_free()
+	world.players[0].car = car
 	world.add_child(car)
-	world.get_node("Camera").target = car
+	world.players[0].camera.target = car
 	for scenery in world.get_node("Circuit").get_children():
 		if scenery is Bricks:
 			scenery.queue_free()
@@ -333,7 +334,10 @@ func _check_saved_games() -> void:
 	_check("wins are kept", SavedGame.wins == {"Top Tier": 2} and SavedGame.is_mean)
 	change_scene_to_file("res://scenes/main_menu.tscn")
 	await _wait(0.1)
-	_check("the menu's captions fit their bricks", current_scene.find_children("*", "BrickButton", true, false).size() == 6)
+	_check("the menu's captions fit their bricks", current_scene.find_children("*", "BrickButton", true, false).size() == 5)
+	_menu_button(current_scene, "Single player").pressed.emit()
+	_check("a single player can go on with a game, or start or load one", ["Continue", "New game", "Load game"].all(
+			func(caption: String) -> bool: return current_scene.find_child(caption, true, false) != null))
 	current_scene.show_games()
 	var shown := current_scene.find_children("*", "Button", true, false).filter(
 			func(button: Button) -> bool: return button.text.begins_with("Check"))
@@ -357,6 +361,7 @@ func _check_saved_games() -> void:
 func _check_driver_maker() -> void:
 	change_scene_to_file("res://scenes/main_menu.tscn")
 	await _wait(0.1)
+	_menu_button(current_scene, "Single player").pressed.emit()
 	_menu_button(current_scene, "New game").pressed.emit()
 	await _wait(0.1)
 	_check("a new game starts with making a driver", current_scene is DriverMaker)
@@ -437,7 +442,7 @@ func _check_driver_maker() -> void:
 	_check("the garage's menu goes to the main menu", current_scene is MainMenu and not paused)
 	current_scene.show_settings()
 	await _push_escape()
-	_check("Esc goes back from the settings", current_scene.find_child("Continue", true, false) != null)
+	_check("Esc goes back from the settings", current_scene.find_child("Single player", true, false) is Button)
 	change_scene_to_file("res://scenes/garage.tscn")
 	await _wait(0.1)
 
@@ -596,27 +601,27 @@ func _check_driven_lap() -> void:
 		Track.use(circuit)
 		var world: Node3D = load("res://scenes/main.tscn").instantiate()
 		root.add_child(world)
-		var car: Car = world.car
+		var car: Car = world.players[0].car
 		var whole := car.data
 		car.data.name = "check car"
-		world.laps.best = 0.0
+		world.players[0].laps.best = 0.0
 		var seconds := 0.0
-		while world.laps.last == 0.0 and seconds < 150.0:
+		while world.players[0].laps.last == 0.0 and seconds < 150.0:
 			_steer_round(car)
 			await physics_frame
 			seconds += 1.0 / 60.0
 		_let_go()
-		var map: MiniMap = world.get_node("HUD/MiniMap")
+		var map: MiniMap = world.players[0].map
 		var frame := Rect2(Vector2.ZERO, map.size)
 		_check("all of %s fits the mini map" % circuit, range(0, 100).all(func(i: int) -> bool:
 				return frame.has_point(map.on_map(Track.at(Track.length() * i / 100.0).origin))))
 		_check("a car laps %s in one piece" % circuit,
-				world.laps.last > 15.0 and world.laps.last < seconds and car.data == whole)
-		print("%s: %s" % [circuit, world._lap_text(world.laps.last)])
+				world.players[0].laps.last > 15.0 and world.players[0].laps.last < seconds and car.data == whole)
+		print("%s: %s" % [circuit, world.players[0]._lap_text(world.players[0].laps.last)])
 		var saved := ConfigFile.new()
 		saved.load(SavedGame.folder + SavedGame.BEST_LAPS)
 		_check("best lap of %s is saved under the car's name" % circuit,
-				is_equal_approx(saved.get_value(circuit, "check car", 0.0), world.laps.last))
+				is_equal_approx(saved.get_value(circuit, "check car", 0.0), world.players[0].laps.last))
 		_forget_best_lap(circuit)
 		world.free()
 		await process_frame
@@ -644,12 +649,12 @@ func _check_race() -> void:
 	Main.race_laps = 1
 	var world: Main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(world)
-	var car := world.car
+	var car := world.players[0].car
 	car.data.name = "check car"
 	var race := world.race
 	Input.action_press("accelerate")
 	await _wait(1.5)
-	_check("the countdown shows", world._warning.visible and world._warning.text == "2")
+	_check("the countdown shows", world.players[0]._warning.visible and world.players[0]._warning.text == "2")
 	_check("nobody sets off during the countdown", race.racers.all(func(racer: Racer) -> bool:
 			return absf(racer.forward_speed()) < 0.3) and race.racers.size() == 4)
 	var seconds := 0.0
@@ -658,7 +663,7 @@ func _check_race() -> void:
 		_steer_round(car)
 		await physics_frame
 		seconds += 1.0 / 60.0
-		was_seen = was_seen or world._warning.text == "Go!"
+		was_seen = was_seen or world.players[0]._warning.text == "Go!"
 	_let_go()
 	_check("Go! shows", was_seen)
 	var place := race.order().find(car)
@@ -739,15 +744,15 @@ func _check_rivals() -> void:
 		var world: Node3D = load("res://scenes/main.tscn").instantiate()
 		root.add_child(world)
 		world.set_physics_process(false)
-		var racers := world.get_children().filter(func(node: Node) -> bool: return node is Racer and node != world.car)
-		var map: MiniMap = world.get_node("HUD/MiniMap")
+		var racers := world.get_children().filter(func(node: Node) -> bool: return node is Racer and node != world.players[0].car)
+		var map: MiniMap = world.players[0].map
 		_check("%s has three rivals on the grid and the map" % circuit, racers.size() == 3 and map.cars.size() == 4)
 		var abreast: float = Racer.GRID[1][0] - Racer.GRID[0][0] + CAR_WIDTH
 		_check("three cars abreast (%.1f m) leave as much road again" % abreast, Track.HALF_WIDTH * 2.0 >= abreast * 2.0)
 		await _wait(Race.SECONDS_TO_GO - 0.5)
 		_check("rivals wait for the start", racers.all(func(racer: Racer) -> bool:
 				return racer.along <= 0.0 and racer.data == racer._whole and racer.linear_velocity.length() < 0.5))
-		world.car.place(Vector3(0, 0, 250), Vector3.BACK)
+		world.players[0].car.place(Vector3(0, 0, 250), Vector3.BACK)
 		await _wait(0.5)
 		var seconds := 0.0
 		var put_back := 0
@@ -824,7 +829,9 @@ func _tiles_overlap(a: Transform3D, b: Transform3D) -> bool:
 
 
 func _check_brick_buttons() -> void:
-	for caption: String in ["Resume", "Rebuild", "Restart", "Garage", "Podium", "Race again"]:
+	for caption: String in ["Resume", "Rebuild", "Rebuild left", "Rebuild right", "Restart", "Garage",
+			"Main menu", "Podium", "Race again",
+			"Single player"]:
 		var made_of := Array(BrickButton._bricks(caption, "4").split("\n", false)).map(
 				func(line: String) -> String: return line.get_slice(" ", 14).trim_suffix(".dat"))
 		var letters := made_of.slice(2).map(func(id: String) -> String:
@@ -1134,7 +1141,7 @@ func _check_crash_camera() -> void:
 	for speed: float in [60.0, 90.0]:
 		var world: Main = load("res://scenes/main.tscn").instantiate()
 		root.add_child(world)
-		var car := world.car
+		var car := world.players[0].car
 		car.place(Track.at(20.0).origin, Track.at(20.0).basis.z)
 		await _wait(2.0)
 		car.driven_by = Racer.Hands.NOBODY
@@ -1144,7 +1151,7 @@ func _check_crash_camera() -> void:
 		world._demolition.watch(wall)
 		car.linear_velocity = car.global_basis.z * speed / 3.6
 		car.angular_velocity = Vector3(3, 1, 4)
-		var camera := world._camera
+		var camera := world.players[0].camera
 		var fastest := 0.0
 		var furthest := 0.0
 		for i in 170:
@@ -1178,37 +1185,105 @@ func _driver_shape(car: Car) -> CollisionShape3D:
 
 
 ## Drives and works the menu as a controller would. The engine sees the same events.
+func _check_two_players() -> void:
+	Main.mode = Main.Mode.RIVALS
+	SavedGame.is_mean = true
+	SavedGame.wins = {}
+	change_scene_to_file("res://scenes/main.tscn")
+	await _wait(0.1)
+	var world: Main = current_scene
+	var left := world.players[0]
+	var right := world.players[1]
+	_check("two players race alone", world.race.racers == ([left.car, right.car] as Array[Racer]))
+	_check("each has a car and a driver of their own", left.car.data.name != right.car.data.name
+			and left.car.driver_id() != right.car.driver_id() and not right.car.driver_id().is_empty())
+	_check("a one-player game's rules do not count", not world.race.is_mean and not left.car.keeps_damage)
+	var halves := [left.get_viewport(), right.get_viewport()]
+	_check("each has half of the screen, and one world", halves[0] != halves[1]
+			and halves[0].get_camera_3d() == left.camera and halves[1].get_camera_3d() == right.camera
+			and halves[0].find_world_3d() == halves[1].find_world_3d()
+			and left.camera.target == left.car and right.camera.target == right.car)
+	_check("the labels are the size they are for one", left.get_node("HUD/Position").size.x == 240.0
+			and is_equal_approx(left.get_viewport().get_visible_rect().size.y, root.get_visible_rect().size.y))
+	_check("both maps show both cars", left.map.cars == right.map.cars and left.map.cars.size() == 2
+			and left.map.cars[left.car as Car] != left.map.cars[right.car as Car])
+	await _wait(Race.SECONDS_TO_GO)
+	_push_key(KEY_W, true)
+	await _wait(1.0)
+	_check("W drives only the left car", left.car.forward_speed() > 2.0 and absf(right.car.forward_speed()) < 0.5)
+	_check("the one in front is first", left._position.text == "1" and right._position.text == "2")
+	_push_key(KEY_W, false)
+	_push_key(KEY_UP, true)
+	_push_key(KEY_RIGHT, true)
+	await _wait(1.0)
+	_check("the arrows drive only the right car", right.car.forward_speed() > 2.0 and right.car.steering < -0.05
+			and absf(left.car.steering) < 0.01)
+	_push_key(KEY_UP, false)
+	_push_key(KEY_RIGHT, false)
+	await _wait(0.5)
+	var speeds := [left.car.forward_speed(), right.car.forward_speed()]
+	_move_stick(JOY_AXIS_TRIGGER_RIGHT, 1.0, 1)
+	await _wait(1.0)
+	_check("the second controller drives only the right car", right.car.forward_speed() > speeds[1] + 1.0
+			and left.car.forward_speed() < speeds[0])
+	_move_stick(JOY_AXIS_TRIGGER_RIGHT, 0.0, 1)
+	_take_off(right.car, "wheel")
+	var parts := right.car.data.parts.size()
+	_menu_button(world._menu, "Rebuild right").pressed.emit()
+	_check("a car can be mended from the menu", right.car.data.parts.size() > parts)
+	left.laps.count = world.race.laps
+	left.laps.progress = 1e6
+	await _wait(0.2)
+	_check("the first home waits for the other", left._warning.text == "Finished" and world._results == null
+			and right.car.driven_by == Racer.Hands.PLAYER)
+	right.laps.count = world.race.laps
+	right.laps.progress = 1e6
+	await _wait(0.2)
+	_check("the results appear when both are home", world._results != null
+			and world.race.order() == ([left.car, right.car] as Array[Racer]))
+	await _wait(Main.SECONDS_TO_PODIUM + 0.2)
+	_check("the podium has two drivers, on the whole screen", not LDrawLibrary.is_installed()
+			or world._podium._walkers.size() == 2 and not world._halves.visible)
+	_check("nothing is kept in a saved game", SavedGame.wins.is_empty())
+	_menu_button(world._results, "Main menu").pressed.emit()
+	await _wait(0.1)
+	_check("and back to the main menu", current_scene is MainMenu)
+	unload_current_scene()
+	SavedGame.is_mean = false
+	Main.mode = Main.Mode.TIME_TRIAL
+
+
 func _check_controller() -> void:
 	Garage.car_path = "res://tests/cars/low_light.ldr"
 	Main.mode = Main.Mode.TEST_DRIVE
 	var world: Main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(world)
-	world.car.place(Track.at(20.0).origin, Track.at(20.0).basis.z)
+	world.players[0].car.place(Track.at(20.0).origin, Track.at(20.0).basis.z)
 	await _wait(0.5)
 	_move_stick(JOY_AXIS_TRIGGER_RIGHT, 1.0)
 	await _wait(2.0)
-	_check("the right trigger accelerates", world.car.forward_speed() > 3.0)
-	var heading := world.car.global_basis.z
+	_check("the right trigger accelerates", world.players[0].car.forward_speed() > 3.0)
+	var heading := world.players[0].car.global_basis.z
 	_move_stick(JOY_AXIS_LEFT_X, -0.6)
 	await _wait(0.5)
-	var part_way := world.car.steering
+	var part_way := world.players[0].car.steering
 	_move_stick(JOY_AXIS_LEFT_X, -1.0)
 	await _wait(0.5)
-	_check("the stick steers left, and further if pushed further", heading.cross(world.car.global_basis.z).y > 0.0
-			and part_way > 0.02 and world.car.steering > part_way * 1.2)
+	_check("the stick steers left, and further if pushed further", heading.cross(world.players[0].car.global_basis.z).y > 0.0
+			and part_way > 0.02 and world.players[0].car.steering > part_way * 1.2)
 	_move_stick(JOY_AXIS_LEFT_X, 0.0)
 	_move_stick(JOY_AXIS_TRIGGER_RIGHT, 0.0)
 	_move_stick(JOY_AXIS_TRIGGER_LEFT, 1.0)
-	var speed := world.car.forward_speed()
+	var speed := world.players[0].car.forward_speed()
 	await _wait(0.5)
-	_check("the left trigger brakes", world.car.forward_speed() < speed - 1.0)
+	_check("the left trigger brakes", world.players[0].car.forward_speed() < speed - 1.0)
 	_move_stick(JOY_AXIS_TRIGGER_LEFT, 0.0)
 	await _push(JOY_BUTTON_START)
 	_check("the menu button stops the game", paused and root.gui_get_focus_owner().name == "Resume")
 	await _push(JOY_BUTTON_DPAD_DOWN)
 	_check("the D-pad moves down the menu", root.gui_get_focus_owner().name == "Rebuild")
 	await _push(JOY_BUTTON_A)
-	_check("A presses a button", not paused and world.car.forward_speed() < 0.5)
+	_check("A presses a button", not paused and world.players[0].car.forward_speed() < 0.5)
 	await _push(JOY_BUTTON_START)
 	await _push(JOY_BUTTON_B)
 	_check("B closes the menu", not paused)
@@ -1227,8 +1302,17 @@ func _push_escape() -> void:
 	await process_frame
 
 
-func _move_stick(axis: JoyAxis, to: float) -> void:
+func _push_key(key: Key, is_down: bool) -> void:
+	var event := InputEventKey.new()
+	event.keycode = key
+	event.physical_keycode = key
+	event.pressed = is_down
+	Input.parse_input_event(event)
+
+
+func _move_stick(axis: JoyAxis, to: float, device := 0) -> void:
 	var event := InputEventJoypadMotion.new()
+	event.device = device
 	event.axis = axis
 	event.axis_value = to
 	Input.parse_input_event(event)
@@ -1262,11 +1346,11 @@ func _check_mean() -> void:
 	_take_off(rival, "driver")
 	await _wait(0.2)
 	_check("a wrecked rival is out", race.outs.keys() == [rival] and race.order()[3] == rival)
-	var car := world.car
+	var car := world.players[0].car
 	_take_off(car, "wheel", 1)
 	var parts := car.data.parts.size()
 	car.place(Track.at(30.0, 16.0).origin, Vector3.RIGHT)
-	await _wait(Main.SECONDS_OFF_TRACK + 0.5)
+	await _wait(Player.SECONDS_OFF_TRACK + 0.5)
 	_check("losing a wheel is not the end", not race.outs.has(car) and world._results == null)
 	_check("going back to the track mends nothing", Track.is_tarmac(car.global_position)
 			and car.data.parts.size() == parts and car.data.wheels.size() == 3)
@@ -1275,7 +1359,7 @@ func _check_mean() -> void:
 	_check("a wreck ends the player's race", race.outs.has(car) and world._results != null
 			and race.order().slice(2) == [car, rival])
 	await _wait(Main.SECONDS_TO_PODIUM + 0.2)
-	_check("the camera goes on with the leader", world._camera.target == race.order()[0] and world._camera.target != car)
+	_check("the camera goes on with the leader", world.players[0].camera.target == race.order()[0] and world.players[0].camera.target != car)
 	_check("a wreck stays wrecked", car.is_wrecked())
 	_check("a wreck is not a win", SavedGame.wins == wins)
 	var seconds := 0.0
@@ -1302,17 +1386,17 @@ func _check_mean() -> void:
 	world = load("res://scenes/main.tscn").instantiate()
 	root.add_child(world)
 	await _wait(0.5)
-	_take_off(world.car, "driver")
+	_take_off(world.players[0].car, "driver")
 	await _wait(0.2)
-	_check("a wreck ends a time trial", world._results != null and world.car.driven_by == Racer.Hands.NOBODY)
+	_check("a wreck ends a time trial", world._results != null and world.players[0].car.driven_by == Racer.Hands.NOBODY)
 	world.free()
 	Main.mode = Main.Mode.TEST_DRIVE
 	world = load("res://scenes/main.tscn").instantiate()
 	root.add_child(world)
 	await _wait(0.5)
-	_take_off(world.car, "driver")
-	await _wait(Main.SECONDS_WRECKED + 0.5)
-	_check("a test drive still rebuilds the car", not world.car.is_wrecked() and world._results == null
+	_take_off(world.players[0].car, "driver")
+	await _wait(Player.SECONDS_WRECKED + 0.5)
+	_check("a test drive still rebuilds the car", not world.players[0].car.is_wrecked() and world._results == null
 			and not _menu_button(world._menu, "Rebuild").disabled)
 	world.free()
 	SavedGame.is_mean = false
@@ -1337,15 +1421,15 @@ func _check_test_drive() -> void:
 	Main.mode = Main.Mode.TEST_DRIVE
 	var world: Main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(world)
-	var car := world.car
+	var car := world.players[0].car
 	for scenery in world.get_node("Circuit").get_children():
 		if scenery is Bricks:
 			scenery.queue_free()
 	var grass := Track.at(30.0, -16.0).origin
 	car.place(grass, Vector3.RIGHT)
-	await _wait(Main.SECONDS_OFF_TRACK + 1.0)
+	await _wait(Player.SECONDS_OFF_TRACK + 1.0)
 	_check("a test drive leaves the car on the grass", car.global_position.distance_to(grass) < 2.0
-			and not world._warning.visible)
+			and not world.players[0]._warning.visible)
 	var times := []
 	for start: float in [-60.0, -40.0]:
 		car.place(Track.at(start).origin, Track.at(start).basis.z)
@@ -1361,9 +1445,9 @@ func _check_test_drive() -> void:
 	_check("a test drive times the car to 50 km/h (%.1f s, %.1f s)" % [world._best_sprint, times.min()],
 			times.max() < 20.0 and absf(world._best_sprint - times.min()) < 0.2)
 	_check("a test drive shows the top speed (%.0f km/h)" % world._top_speed, world._top_speed >= Main.SPRINT
-			and "Top speed: %d km/h" % world._top_speed in world.get_node("HUD/Figures").text)
+			and "Top speed: %d km/h" % world._top_speed in world.players[0].get_node("HUD/Figures").text)
 	var shown := ["Time", "LapTimes", "Figures", "Lap", "Speed", "Position", "MiniMap"].filter(
-			func(element: String) -> bool: return world.get_node("HUD/" + element).visible)
+			func(element: String) -> bool: return world.players[0].get_node("HUD/" + element).visible)
 	await _check_garage_drive(world)
 	_check("a test drive shows speed, figures and the map %s" % [shown], shown == ["Figures", "Speed", "MiniMap"])
 	Main.mode = Main.Mode.TIME_TRIAL
@@ -1373,18 +1457,18 @@ func _check_test_drive() -> void:
 
 ## Out of the garage, into its wall, then back in to park.
 func _check_garage_drive(world: Main) -> void:
-	var car := world.car
+	var car := world.players[0].car
 	if not LDrawLibrary.is_installed():
 		return
 	_check("no rivals lap during a test drive", world.find_children("*", "Lapper", true, false).is_empty())
 	var bricks: Scenery = world.find_child("Bricks", true, false)
 	var whole := bricks.get_child_count()
-	world._left_at = Vector3.ZERO
-	world._rebuild()
+	world.players[0].left_at = Vector3.ZERO
+	world.players[0].rebuild()
 	await _wait(1.0)
 	_check("a test drive starts in the garage, facing out", Track.GARAGE.has_point(Vector2(car.global_position.x,
 			car.global_position.z)) and car.global_basis.z.z > 0.99)
-	_check("the car can stand in the garage before it has been out", world.is_inside_tree() and not world._has_left)
+	_check("the car can stand in the garage before it has been out", world.is_inside_tree() and not world.players[0].has_left)
 	var crowd: Crowd = world.find_child("Crowd", true, false)
 	await _wait(8.0)
 	var in_the_way := crowd.walkers.filter(func(walker: Walker) -> bool:
@@ -1418,7 +1502,7 @@ func _check_garage_drive(world: Main) -> void:
 	car.place(Vector3(0, 0, 2), Vector3.FORWARD)
 	await _wait(Main.SECONDS_TO_PARK + 1.0)
 	_check("stopping in the garage goes back to building", current_scene is Garage)
-	world._has_left = false
+	world.players[0].has_left = false
 	var lappers := current_scene.find_children("*", "Lapper", true, false)
 	var before := lappers.map(func(lapper: Lapper) -> float: return lapper._along)
 	await _wait(3.0)
@@ -1458,15 +1542,15 @@ func _check_return_to_track() -> void:
 	Garage.car_path = "res://tests/cars/low_light.ldr"
 	var world: Node3D = load("res://scenes/main.tscn").instantiate()
 	root.add_child(world)
-	var car: Car = world.car
+	var car: Car = world.players[0].car
 	var edge := Track.at(40.0, Track.HALF_WIDTH - 1.0).origin
 	var grass := Track.at(30.0, 16.0).origin
 	car.place(edge, Vector3.BACK)
 	await _wait(0.5)
-	_check("no countdown on the track", not world._warning.visible)
+	_check("no countdown on the track", not world.players[0]._warning.visible)
 	car.place(grass, Vector3.RIGHT)
 	await _wait(3.5)
-	_check("leaving the track starts a countdown", world._warning.visible and world._warning.text.ends_with("2"))
+	_check("leaving the track starts a countdown", world.players[0]._warning.visible and world.players[0]._warning.text.ends_with("2"))
 	car.place(edge, Vector3.BACK)
 	await _wait(0.5)
 	car.place(grass, Vector3.RIGHT)
@@ -1721,7 +1805,7 @@ func _check_garage() -> void:
 	_check("dragging the driver to another seat moves them", _driver_places(garage) == [seats[1].placement])
 	garage._race(Main.Mode.TIME_TRIAL)
 	await _wait(1.0)
-	var car: Car = current_scene.car
+	var car: Car = current_scene.players[0].car
 	_check("race loads the garage's car", car.data.parts.size() == 15 and car.data.wheels.size() == 4
 			and car.data.warnings.is_empty())
 	Input.action_press("accelerate")
@@ -1963,10 +2047,10 @@ func _driver_places(garage: Garage) -> Array:
 
 
 func _check_chase_camera(world: Node3D) -> void:
-	var camera: ChaseCamera = world.get_node("Camera")
+	var camera: ChaseCamera = world.players[0].camera
 	await _wait(6.0)
-	var behind: Vector3 = camera.global_position - world.car.global_position
-	_check("camera starts behind the car", behind.dot(world.car.global_basis.z) < -5.0 and behind.y > 2.0)
+	var behind: Vector3 = camera.global_position - world.players[0].car.global_position
+	_check("camera starts behind the car", behind.dot(world.players[0].car.global_basis.z) < -5.0 and behind.y > 2.0)
 	var drag := InputEventMouseMotion.new()
 	drag.relative = Vector2(PI / Garage.ORBIT_PER_PIXEL, 0)
 	drag.button_mask = MOUSE_BUTTON_MASK_LEFT
@@ -1978,8 +2062,8 @@ func _check_chase_camera(world: Node3D) -> void:
 	swipe.delta = Vector2(0, -20)
 	root.push_input(swipe, true)
 	await _wait(3.0)
-	var ahead: Vector3 = camera.global_position - world.car.global_position
-	_check("dragging looks at the car from the front", ahead.dot(world.car.global_basis.z) > 5.0)
+	var ahead: Vector3 = camera.global_position - world.players[0].car.global_position
+	_check("dragging looks at the car from the front", ahead.dot(world.players[0].car.global_basis.z) > 5.0)
 	_check("pinching zooms while racing", ahead.length() > behind.length() * 1.7)
 	_check("scrolling raises the view while racing", ahead.y > behind.y * 2.0)
 

@@ -32,24 +32,32 @@ func _ready() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
-		_forget_driver()
+		new_driver = null
+		show_first()
 
 
 func _forget_driver() -> void:
 	new_driver = null
-	show_first()
+	show_single_player()
 
 
 func show_first() -> void:
 	_start_page("Brick racer")
+	_add("Single player", "14", show_single_player)
+	_add("Rivals", "1", _play_rivals)
+	_add("Settings", "25", show_settings)
+	_add("Quit", "4", get_tree().quit)
+
+
+func show_single_player() -> void:
+	_start_page("Single player")
 	var games := SavedGame.all()
 	if not games.is_empty():
 		_add("Continue", "2", _play.bind(games[0]))
 	_add("New game", "14", _new_game)
 	if not games.is_empty():
 		_add("Load game", "1", show_games)
-	_add("Settings", "25", show_settings)
-	_add("Quit", "4", get_tree().quit)
+	_add("Back", "71", show_first)
 
 
 func show_rules() -> void:
@@ -88,7 +96,7 @@ func show_games() -> void:
 		delete.text = "Delete"
 		delete.pressed.connect(show_delete.bind(game, found.driver))
 		entry.add_child(delete)
-	_add("Back", "71", show_first)
+	_add("Back", "71", show_single_player)
 
 
 func show_delete(game: String, driver: DriverDesign) -> void:
@@ -98,7 +106,7 @@ func show_delete(game: String, driver: DriverDesign) -> void:
 		if SavedGame.delete(game) != OK:
 			_add_text("Not deleted")
 		elif SavedGame.all().is_empty():
-			show_first()
+			show_single_player()
 		else:
 			show_games())
 	_add("Back", "71", show_games)
@@ -175,6 +183,11 @@ func _start_game(mean: bool) -> void:
 	SavedGame.start(new_driver, mean)
 	new_driver = null
 	get_tree().change_scene_to_file("res://scenes/garage.tscn")
+
+
+func _play_rivals() -> void:
+	Main.mode = Main.Mode.RIVALS
+	get_tree().change_scene_to_file("res://scenes/main.tscn")
 
 
 func _play(game: String) -> void:
