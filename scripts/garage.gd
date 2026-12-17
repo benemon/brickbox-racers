@@ -58,6 +58,8 @@ var _report := Label.new()
 var _open_menu := MenuButton.new()
 var _tray := PanelContainer.new()
 var _driver_view := VBoxContainer.new()
+## The driver in the car, or null.
+var _driver: SeatedDriver
 
 @onready var _camera: Camera3D = $Camera
 
@@ -327,6 +329,8 @@ func _pointer_direction() -> Vector3:
 
 
 func _aim() -> void:
+	if _driver:
+		_driver.watching = null
 	if held.is_empty():
 		return
 	var target := _under_pointer()
@@ -346,6 +350,8 @@ func _aim() -> void:
 	else:
 		move = Transform3D(Basis.IDENTITY, target[1] - Build.bounds(held[0]).get_center())
 	$Held.transform = LdrLoader.TO_GODOT * move * LdrLoader.TO_GODOT.affine_inverse()
+	if _driver:
+		_driver.watching = $Held.global_transform * held[0].centre
 	for visual: PartVisual in $Held.get_children():
 		visual.transparency = 0.0 if _spot != null else 0.6
 
@@ -367,6 +373,13 @@ func _show_held() -> void:
 func _show_placed() -> void:
 	_message.text = ""
 	_fill($Placed, build.parts)
+	_driver = null
+	for part in build.parts:
+		if part.spec.role == "driver" and LDrawLibrary.is_installed():
+			_driver = SeatedDriver.new(part, build.parts)
+			var still: Node = $Placed.get_child(build.parts.find(part))
+			still.replace_by(_driver)
+			still.free()
 	var box := _car_bounds()
 	$Building.position.y = -maxf(FLOOR, box.end.y + LIFT_LEAST) * LdrLoader.METRES_PER_LDU
 	$Building/Crowd.car_grew(LdrLoader.TO_GODOT * box)

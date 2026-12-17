@@ -42,11 +42,11 @@ func standing() -> String:
 	return text().replace(SITTING, UPRIGHT)
 
 
-## The figure stood up, as a separate piece of LDraw text for each part that moves.
+## The figure as a separate piece of LDraw text for each part that moves.
 ## Hands go with their arms, and what is worn goes with the head.
-func joints() -> Dictionary[String, String]:
+func joints(is_seated: bool) -> Dictionary[String, String]:
 	var result: Dictionary[String, String] = {}
-	for line in standing().split("\n", false):
+	for line in (text() if is_seated else standing()).split("\n", false):
 		if not line.begins_with("1 "):
 			continue
 		var joint := _piece(line)

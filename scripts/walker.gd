@@ -1,5 +1,5 @@
 class_name Walker
-extends Node3D
+extends Figure
 ## A minifigure that walks and works the way a real one can: stiff legs from the
 ## hip, arms from the shoulder, and a head that turns.
 
@@ -22,27 +22,13 @@ var job := Job.WATCH
 var facing := 0.0
 var seconds_left := 0.0
 
-var _joints: Dictionary[String, Node3D] = {}
-var _arm_axes: Dictionary[String, Vector3] = {}
 var _step := 0.0
 var _swing := 0.0
-var _time := randf() * 10.0
+var _time := randf() * 1000.0
 
 
 func _init(id: String) -> void:
-	var pieces := DriverDesign.read(id).joints()
-	for joint in pieces:
-		var first := LDrawLibrary.placement_from(pieces[joint].get_slice("\n", 0).split(" "))
-		var pivot := Node3D.new()
-		pivot.position = LdrLoader.TO_GODOT * first.origin
-		var visual := MeshInstance3D.new()
-		visual.mesh = LDrawLibrary.mesh_from(pieces[joint])
-		visual.position = -pivot.position
-		PartVisual.paint(visual, Color.GRAY)
-		pivot.add_child(visual)
-		add_child(pivot)
-		_joints[joint] = pivot
-		_arm_axes[joint] = LdrLoader.to_godot(first).basis.x.normalized()
+	super(DriverDesign.read(id).joints(false))
 	# The design's origin is a seat. Stand on the floor, centred on the hips.
 	var hip := _joints["Right leg"].position
 	for joint: Node3D in _joints.values():
@@ -64,7 +50,7 @@ func move(delta: float) -> void:
 		_turn_to(facing, delta)
 		seconds_left -= delta
 	_swing = move_toward(_swing, STRIDE if is_walking else 0.0, delta * 3.0)
-	_pose(is_walking)
+	_pose(is_walking, delta)
 
 
 func _walk(to_go: float, delta: float) -> void:
@@ -83,7 +69,7 @@ func _turn_to(angle: float, delta: float) -> void:
 	rotation.y = rotate_toward(rotation.y, angle, TURN_RATE * delta)
 
 
-func _pose(is_walking: bool) -> void:
+func _pose(is_walking: bool, delta: float) -> void:
 	var leg := sin(_step) * _swing
 	_joints["Right leg"].rotation.x = leg
 	_joints["Left leg"].rotation.x = -leg
@@ -94,7 +80,7 @@ func _pose(is_walking: bool) -> void:
 	if not is_walking:
 		match job:
 			Job.WATCH:
-				look = sin(_time * 0.7) * 0.6
+				look = glance(_time)
 			Job.HAMMER:
 				right = -0.35 + 0.35 * sin(_time * 9.0)
 			Job.REACH:
@@ -102,7 +88,7 @@ func _pose(is_walking: bool) -> void:
 				left = -0.15 * sin(_time * 3.0)
 			Job.WAVE:
 				right = -1.9 + 0.3 * sin(_time * 7.0)
-	_joints["Head"].rotation.y = lerpf(_joints["Head"].rotation.y, look, 0.1)
+	_turn_head(look, delta)
 	for arm: Array in [["Right arm", right], ["Left arm", left]]:
 		var basis_now := _joints[arm[0]].basis.get_rotation_quaternion()
-		_joints[arm[0]].basis = Basis(basis_now.slerp(Quaternion(_arm_axes[arm[0]], arm[1]), 0.25))
+		_joints[arm[0]].basis = Basis(basis_now.slerp(_arm_at(arm[0], arm[1]), 0.25))

@@ -642,6 +642,7 @@ func _check_garage() -> void:
 	_check("the player takes over an opened car",
 			current_scene.build.parts.back().id == DriverDesign.player and _driver_places(current_scene).size() == 1)
 	_check_seat_under_pointer(current_scene)
+	await _check_seated_driver(current_scene)
 	var tower: Array[CarData.Part] = []
 	for storey in 50:
 		tower.append(LdrLoader.make_part("3003", "4", Transform3D(Basis.IDENTITY, Vector3(0, -24 * storey, 0))))
@@ -672,6 +673,37 @@ func _check_seat_under_pointer(garage: Garage) -> void:
 	garage.click()
 	_check("pointing at a seat sits the driver in it",
 			_driver_places(garage) == [garage.build.parts[1].placement])
+
+
+func _check_seated_driver(garage: Garage) -> void:
+	garage._open("res://cars/low_light.ldr")
+	var driver := garage._driver
+	_check("the driver in an open car has room for every move", driver.moves.size() == SeatedDriver.Move.size())
+	var seated := LDrawLibrary.mesh(DriverDesign.player).get_aabb()
+	driver._pose(SeatedDriver.Move.LOOK, 0.0)
+	var hand: Vector3 = driver._waist.transform * driver._joints["Right arm"].position
+	_check("the driver is jointed where they sit", seated.grow(0.01).has_point(hand))
+
+	garage.take("3001")
+	garage._pointer = _on_screen(garage, Vector3(-200, -40, 0))
+	garage._aim()
+	await _wait(0.5)
+	var right := driver._joints["Head"].rotation.y
+	garage._pointer = _on_screen(garage, Vector3(200, -40, 0))
+	garage._aim()
+	await _wait(0.5)
+	_check("the driver watches the part in hand", absf(right - driver._joints["Head"].rotation.y) > 1.0)
+	garage._drop()
+	_check("the driver stops watching when it is put down", driver.watching == null)
+
+	var parts := garage.build.parts.duplicate()
+	parts.append(LdrLoader.make_part("3001", "4", Transform3D(Basis.IDENTITY, Vector3(0, -90, -40))))
+	garage._set_parts(parts)
+	_check("a brick in front of the driver rules out leaning and waving",
+			garage._driver.moves == [SeatedDriver.Move.LOOK, SeatedDriver.Move.POKE])
+	parts[-1] = LdrLoader.make_part("3001", "4", Transform3D(Basis.IDENTITY, Vector3(0, -76, -30)))
+	garage._set_parts(parts)
+	_check("a driver with a brick in hand only looks about", garage._driver.moves == [SeatedDriver.Move.LOOK])
 
 
 func _driver_places(garage: Garage) -> Array:
