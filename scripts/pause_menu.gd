@@ -23,13 +23,14 @@ func _init() -> void:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 14)
 	middle.add_child(column)
-	column.add_child(MenuButtons.make("Resume", _show.bind(false)))
-	_rebuild = MenuButtons.make("Rebuild", func() -> void:
+	column.add_child(BrickButton.new("Resume", "2", _show.bind(false)))
+	_rebuild = BrickButton.new("Rebuild", "14", func() -> void:
 		_show(false)
 		rebuild.emit())
 	column.add_child(_rebuild)
-	column.add_child(MenuButtons.make("Restart", func() -> void: MenuButtons.restart(self)))
-	column.add_child(MenuButtons.make("Garage", func() -> void: MenuButtons.to_garage(self)))
+	column.add_child(BrickButton.new("Restart", "1", func() -> void: get_tree().reload_current_scene()))
+	column.add_child(BrickButton.new("Garage", "4", func() -> void:
+		get_tree().change_scene_to_file("res://scenes/garage.tscn")))
 	var keys := Label.new()
 	keys.text = KEYS
 	keys.add_theme_font_size_override("font_size", 26)

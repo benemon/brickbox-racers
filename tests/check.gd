@@ -34,6 +34,7 @@ func _run() -> void:
 		await _check_bystanders()
 		await _check_spectators()
 		await _check_breaking()
+		_check_brick_buttons()
 	_check_models()
 	_check_laps()
 	await _check_rivals()
@@ -111,7 +112,7 @@ func _player(data: CarData) -> Racer:
 
 func _menu_button(menu: Node, text: String) -> Button:
 	return menu.find_children("*", "Button", true, false).filter(
-			func(button: Button) -> bool: return button.text == text)[0]
+			func(button: Button) -> bool: return button.name == text)[0]
 
 
 ## Puts another car in the race, and takes the scenery out of its way.
@@ -658,6 +659,15 @@ func _tiles_overlap(a: Transform3D, b: Transform3D) -> bool:
 			if absf(at.x) < 0.24 and absf(at.z) < 0.49:
 				return true
 	return false
+
+
+func _check_brick_buttons() -> void:
+	for caption: String in ["Resume", "Rebuild", "Restart", "Garage", "Podium", "Race again"]:
+		var made_of := Array(BrickButton._bricks(caption, "4").split("\n", false)).map(
+				func(line: String) -> String: return line.get_slice(" ", 14).trim_suffix(".dat"))
+		var letters := made_of.slice(2).map(func(id: String) -> String: return LDrawLibrary.text(id + ".dat").get_slice("\"", 1))
+		_check("the %s button is spelt in library tiles %s" % [caption, letters],
+				"".join(letters) == caption.to_upper().replace(" ", "") and caption.length() <= BrickButton.STUDS - 2)
 
 
 func _check_spectators() -> void:

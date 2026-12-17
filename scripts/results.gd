@@ -31,14 +31,16 @@ func _init(title: String, race: Race) -> void:
 	if not title.is_empty():
 		var heading := Label.new()
 		heading.text = title
-		heading.add_theme_font_size_override("font_size", MenuButtons.FONT_SIZE)
+		heading.add_theme_font_size_override("font_size", BrickButton.FONT_SIZE)
 		column.add_child(heading)
 	if race:
 		_add_rows(column)
-		_podium = MenuButtons.make("Podium", podium.emit)
+		_podium = BrickButton.new("Podium", "14", podium.emit)
 		column.add_child(_podium)
-	column.add_child(MenuButtons.make("Race again" if race else "Restart", func() -> void: MenuButtons.restart(self)))
-	column.add_child(MenuButtons.make("Garage", func() -> void: MenuButtons.to_garage(self)))
+	column.add_child(BrickButton.new("Race again" if race else "Restart", "1", func() -> void:
+		get_tree().reload_current_scene()))
+	column.add_child(BrickButton.new("Garage", "4", func() -> void:
+		get_tree().change_scene_to_file("res://scenes/garage.tscn")))
 
 
 func _add_rows(column: VBoxContainer) -> void:
