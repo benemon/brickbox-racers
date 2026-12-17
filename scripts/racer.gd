@@ -1,6 +1,8 @@
 class_name Racer
 extends Car
-## A car that drives itself round the track, in a lane of its own.
+## A car in a race. It can drive itself round the track, in a lane of its own.
+
+enum Hands { NOBODY, PLAYER, ITSELF }
 
 const FOLDER := "res://rivals/"
 ## Each rival's lane, in metres left of the middle, place on the grid behind the
@@ -21,22 +23,22 @@ const ROOM := Vector2(1.8, 3.0)
 const OUTERMOST := Track.HALF_WIDTH - 1.5
 
 ## How many rivals race.
-static var count := 3
+static var count := GRID.size()
+
+var driven_by := Hands.NOBODY
 
 ## Every car in the race.
 var cars: Array[Car] = []
-var lane: float
-var pace: float
+var lane := 0.0
+var pace := 0.9
 ## How far it has driven since the start line, in metres.
 var along := 0.0
-var _is_off := false
 var _stuck_for := 0.0
 
 
 func _physics_process(delta: float) -> void:
 	super(delta)
-	_is_off = _is_off or Input.is_action_pressed("accelerate")
-	if not _is_off:
+	if driven_by != Hands.ITSELF:
 		return
 	_follow_track()
 	var is_stuck := is_wrecked() or absf(forward_speed()) < 1.0 or not Track.is_tarmac(global_position)
@@ -58,8 +60,10 @@ func _follow_track() -> void:
 
 
 func _controls() -> Vector2:
-	if not _is_off:
+	if driven_by == Hands.NOBODY:
 		return Vector2.ZERO
+	if driven_by == Hands.PLAYER:
+		return super()
 	var bend := Track.at(along + 3.0).basis.z.angle_to(Track.at(along + 13.0).basis.z)
 	var limit := lerpf(FASTEST, SLOWEST, minf(bend, 1.0)) * pace
 	var left := lane
@@ -75,6 +79,10 @@ func _controls() -> Vector2:
 	return Vector2(pedal, clampf(aim.x / 1.5, -1.0, 1.0))
 
 
+func _enter_tree() -> void:
+	add_to_group(Figure.WATCHED)
+
+
 ## Goes back on the track, whole, at the next place with no car on it.
 func _rejoin() -> void:
 	var is_taken := func(other: Car) -> bool:
@@ -83,3 +91,15 @@ func _rejoin() -> void:
 		along += 1.0
 	var spot := Track.at(along, lane)
 	place(spot.origin, spot.basis.z)
+
+
+## The LDraw file of whoever set off in it, or nothing.
+func driver_id() -> String:
+	for part in _whole.parts:
+		if part.spec.role == "driver":
+			return part.id
+	return ""
+
+
+func driver_name() -> String:
+	return "" if driver_id().is_empty() else DriverDesign.read(driver_id()).name

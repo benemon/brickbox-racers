@@ -57,8 +57,8 @@ static func length() -> float:
 
 ## A point some metres past the start line and to the left of the middle, facing the
 ## racing direction (along +Z).
-static func at(along: float, left := 0.0) -> Transform3D:
-	var offset := fposmod(along, length())
+static func at(metres: float, left := 0.0) -> Transform3D:
+	var offset := fposmod(metres, length())
 	var here := line.sample_baked(offset)
 	# The line's two ends are the same place, so look back from the far one.
 	var from := minf(offset, length() - 0.5)
@@ -76,18 +76,19 @@ static func from_middle(where: Vector3) -> float:
 	return line.get_closest_point(point).distance_to(point)
 
 
-## Which sector a point is in, counted from the start line in the racing direction.
-static func sector(where: Vector3) -> int:
-	return mini(int(_along(where) / length() * SECTORS), SECTORS - 1)
+## Which sector a distance past the start line is in.
+static func sector(metres: float) -> int:
+	return mini(int(metres / length() * SECTORS), SECTORS - 1)
 
 
 ## The point in the middle of the track nearest to a position, facing the racing
 ## direction (along +Z).
 static func nearest_middle(where: Vector3) -> Transform3D:
-	return at(_along(where))
+	return at(along(where))
 
 
-static func _along(where: Vector3) -> float:
+## How far past the start line the nearest point on the track is, in metres.
+static func along(where: Vector3) -> float:
 	return line.get_closest_offset(Vector2(where.x, where.z))
 
 

@@ -14,7 +14,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	Racer.count = 0  # The other checks need an empty track.
+	Main.mode = Main.Mode.TIME_TRIAL  # Most checks need an empty track.
 	DriverDesign.player = "check driver.ldr"
 	await process_frame
 	var bad := LdrLoader.load_car("res://tests/bad_lines.ldr")
@@ -38,6 +38,7 @@ func _run() -> void:
 	_check_laps()
 	await _check_rivals()
 	await _check_driven_lap()
+	await _check_race()
 	await _check_return_to_track()
 
 	_check_clipping()
@@ -66,7 +67,7 @@ func _measure(path: String) -> Dictionary:
 	var data := LdrLoader.load_car(path)
 	_check("%s loads cleanly with four wheels" % data.name,
 			data.warnings.is_empty() and data.wheels.size() == 4)
-	var car := Car.new(data)
+	var car := _player(data)
 	_test_drive(world, car)
 	var rough_time := await _time_to_30(car, Vector3(150, 0, 0))
 	var rough_cornering := await _cornering(car)
@@ -100,6 +101,17 @@ func _measure(path: String) -> Dictionary:
 	return {"time": time, "rough_cornering": rough_cornering, "roll": roll, "top": top}
 
 
+func _player(data: CarData) -> Racer:
+	var car := Racer.new(data)
+	car.driven_by = Racer.Hands.PLAYER
+	return car
+
+
+func _menu_button(menu: Node, text: String) -> Button:
+	return menu.find_children("*", "Button", true, false).filter(
+			func(button: Button) -> bool: return button.text == text)[0]
+
+
 ## Puts another car in the race, and takes the scenery out of its way.
 func _test_drive(world: Node3D, car: Car) -> void:
 	world.get_node("HUD/MiniMap").cars = {car: Color.RED} as Dictionary[Car, Color]
@@ -120,7 +132,7 @@ func _jet_speed(turned: float) -> float:
 	var parts := LdrLoader.load_car("res://cars/low_light.ldr").parts.filter(
 			func(part: CarData.Part) -> bool: return part.spec.role != "engine")
 	parts.append(LdrLoader.make_part("4229", "72", Transform3D(Basis(Vector3.UP, turned), Vector3(0, -80, 0))))
-	var car := Car.new(LdrLoader.make_car("jet", parts))
+	var car := _player(LdrLoader.make_car("jet", parts))
 	_test_drive(world, car)
 	car.place(Track.at(-30.0).origin, Vector3.BACK)
 	await _wait(1.0)
@@ -141,7 +153,7 @@ func _least_upright(count: int) -> float:
 	for i in count - 1:
 		parts.append(LdrLoader.make_part("2877", "72",
 				Transform3D(Basis.IDENTITY, Vector3(0, -184 - 24 * i, 20))))
-	var car := Car.new(LdrLoader.make_car("tall_heavy", parts))
+	var car := _player(LdrLoader.make_car("tall_heavy", parts))
 	_test_drive(world, car)
 	car.place(Track.at(-30.0).origin, Vector3.BACK)
 	await _wait(1.0)
@@ -389,8 +401,14 @@ func _check_laps() -> void:
 	var best := laps.best
 	_check("a slower lap leaves the best alone", _go_round(laps, 0.1, TAU + 0.1, 2.0)
 			and laps.last > best and laps.best == best)
-	_check("cutting across the grass does not count", not _go_round(laps, 0.1, 2.0)
-			and not _go_round(laps, 4.0, TAU + 0.1) and laps.last == INF and laps.best == best)
+	_go_round(laps, 0.1, 2.0)
+	var progress := laps.progress
+	_check("driving on adds to the distance", absf(progress - (laps.count + 2.0 / TAU) * Track.length()) < 1.0)
+	_go_round(laps, 4.0, 6.0)
+	_check("missing a corner does not", laps.progress == progress)
+	_check("cutting across the grass does not count", not _go_round(laps, 6.0, TAU + 0.1)
+			and laps.last == INF and laps.best == best)
+	_check("a lap that does not count adds no distance", laps.progress < progress)
 	_check("the lap after a cut counts", _go_round(laps, 0.1, TAU + 0.1))
 	_check("going round on the grass does not count", not _go_round(laps, 0.1, TAU + 0.1, 1.0, 12.0))
 	laps = LapTimer.new()
@@ -423,16 +441,10 @@ func _check_driven_lap() -> void:
 		world.laps.best = 0.0
 		var seconds := 0.0
 		while world.laps.last == 0.0 and seconds < 150.0:
-			var along := Track._along(car.global_position)
-			var aim := car.to_local(Track.at(along + 5.0).origin)
-			var bend := Track.at(along + 3.0).basis.z.angle_to(Track.at(along + 13.0).basis.z)
-			Input.action_press("steer_left", clampf(aim.x / 1.5, 0.0, 1.0))
-			Input.action_press("steer_right", clampf(-aim.x / 1.5, 0.0, 1.0))
-			Input.action_press("accelerate", 1.0 if car.forward_speed() < lerpf(13.0, 5.0, minf(bend, 1.0)) else 0.0)
+			_steer_round(car)
 			await physics_frame
 			seconds += 1.0 / 60.0
-		for action: String in ["steer_left", "steer_right", "accelerate"]:
-			Input.action_release(action)
+		_let_go()
 		var map: MiniMap = world.get_node("HUD/MiniMap")
 		var frame := Rect2(Vector2.ZERO, map.size)
 		_check("all of %s fits the mini map" % circuit, range(0, 100).all(func(i: int) -> bool:
@@ -444,35 +456,130 @@ func _check_driven_lap() -> void:
 		saved.load(world.BEST_LAPS)
 		_check("best lap of %s is saved under the car's name" % circuit,
 				is_equal_approx(saved.get_value(circuit, "check car", 0.0), world.laps.last))
-		if saved.has_section_key(circuit, "check car"):
-			saved.erase_section_key(circuit, "check car")
-			saved.save(world.BEST_LAPS)
+		_forget_best_lap(circuit)
 		world.free()
 		await process_frame
 	Track.use(Track.names()[0])
 
 
+func _steer_round(car: Car) -> void:
+	var along := Track.along(car.global_position)
+	var aim := car.to_local(Track.at(along + 5.0).origin)
+	var bend := Track.at(along + 3.0).basis.z.angle_to(Track.at(along + 13.0).basis.z)
+	Input.action_press("steer_left", clampf(aim.x / 1.5, 0.0, 1.0))
+	Input.action_press("steer_right", clampf(-aim.x / 1.5, 0.0, 1.0))
+	Input.action_press("accelerate", 1.0 if car.forward_speed() < lerpf(13.0, 5.0, minf(bend, 1.0)) else 0.0)
+
+
+func _let_go() -> void:
+	for action: String in ["steer_left", "steer_right", "accelerate"]:
+		Input.action_release(action)
+
+
+## A race of one lap, from the countdown to the podium.
+func _check_race() -> void:
+	Garage.car_path = "res://cars/low_light.ldr"
+	Main.mode = Main.Mode.RACE
+	Main.race_laps = 1
+	var world: Main = load("res://scenes/main.tscn").instantiate()
+	root.add_child(world)
+	var car := world.car
+	car.data.name = "check car"
+	var race := world.race
+	Input.action_press("accelerate")
+	await _wait(1.5)
+	_check("the countdown shows", world._warning.visible and world._warning.text == "2")
+	_check("nobody sets off during the countdown", race.racers.all(func(racer: Racer) -> bool:
+			return absf(racer.forward_speed()) < 0.3) and race.racers.size() == 4)
+	var seconds := 0.0
+	var was_seen := false
+	while not race.times.has(car) and seconds < 150.0:
+		_steer_round(car)
+		await physics_frame
+		seconds += 1.0 / 60.0
+		was_seen = was_seen or world._warning.text == "Go!"
+	_let_go()
+	_check("Go! shows", was_seen)
+	var place := race.order().find(car)
+	_check("finishing sets the time and the place", race.times.has(car) and absf(race.times[car] - seconds + 1.5) < 0.1
+			and place == race.times.keys().find(car))
+	await _wait(0.5)
+	_check("the results appear at the finish", world._results != null and world._podium == null)
+	_check("the car drives itself on", car.driven_by == Racer.Hands.ITSELF and car.forward_speed() > 3.0)
+	while not race.is_podium_full() and seconds < 200.0:
+		await physics_frame
+		seconds += 1.0 / 60.0
+	await _wait(Main.SECONDS_TO_PODIUM + 0.5)
+	_check("the place at the finish stands", race.order().find(car) == place)
+	if LDrawLibrary.is_installed():
+		_check("the podium has three drivers", world._podium._walkers.size() == 3)
+	while race.times.size() < 4 and seconds < 250.0:
+		await physics_frame
+		seconds += 1.0 / 60.0
+	await process_frame
+	var shown := world._results._rows.get_children().map(func(cell: Label) -> String: return cell.text)
+	_check("everyone gets a time %s" % [shown], shown.size() == 16 and "still racing" not in shown and "" not in shown)
+	_forget_best_lap(Track.name)
+	world.free()
+	await process_frame
+
+	world = load("res://scenes/main.tscn").instantiate()
+	root.add_child(world)
+	race = world.race
+	await _wait(Race.SECONDS_TO_GO + 1.0)
+	for i in 4:
+		race.racers[i].along = [5.0, 30.0, 20.0, 10.0][i]
+	_check("the car that is furthest round leads", race.order().map(func(racer: Racer) -> int:
+			return race.racers.find(racer)) == [1, 2, 3, 0])
+	race.racers[0].along = Track.length() + 1.0
+	await _wait(0.2)
+	world._results.podium.emit()
+	await _wait(0.2)
+	_check("the podium need not wait for the others", not race.is_physics_processing()
+			and (world._podium != null or not LDrawLibrary.is_installed()))
+	world.free()
+	_check("leaving the podium turns the view back on", not root.disable_3d)
+	world = load("res://scenes/main.tscn").instantiate()
+	root.add_child(world)
+	await _wait(Race.SECONDS_TO_GO + 1.0)
+	for racer in world.race.racers:
+		racer.driven_by = Racer.Hands.NOBODY  # So that it stays put.
+		racer.along = Track.length() + 1.0
+	await _wait(1.0)
+	_check("a close finish is seen before the podium", world.race.times.size() == 4 and world._podium == null)
+	world.free()
+	Main.race_laps = 3
+	Main.mode = Main.Mode.TIME_TRIAL
+	await process_frame
+
+
+func _forget_best_lap(circuit: String) -> void:
+	var saved := ConfigFile.new()
+	saved.load(Main.BEST_LAPS)
+	if saved.has_section_key(circuit, "check car"):
+		saved.erase_section_key(circuit, "check car")
+		saved.save(Main.BEST_LAPS)
+
+
 ## The rivals race alone, with the player's car out of the way.
 func _check_rivals() -> void:
 	Garage.car_path = "res://cars/low_light.ldr"
-	Racer.count = 3
+	Main.mode = Main.Mode.RACE
 	for circuit: String in Track.names():
 		Track.use(circuit)
 		var world: Node3D = load("res://scenes/main.tscn").instantiate()
 		root.add_child(world)
 		world.set_physics_process(false)
-		var racers := world.get_children().filter(func(node: Node) -> bool: return node is Racer)
+		var racers := world.get_children().filter(func(node: Node) -> bool: return node is Racer and node != world.car)
 		var map: MiniMap = world.get_node("HUD/MiniMap")
 		_check("%s has three rivals on the grid and the map" % circuit, racers.size() == 3 and map.cars.size() == 4)
 		var abreast: float = Racer.GRID[1][0] - Racer.GRID[0][0] + CAR_WIDTH
 		_check("three cars abreast (%.1f m) leave as much road again" % abreast, Track.HALF_WIDTH * 2.0 >= abreast * 2.0)
-		await _wait(1.0)
-		_check("rivals wait for the player to set off", racers.all(func(racer: Racer) -> bool:
+		await _wait(Race.SECONDS_TO_GO - 0.5)
+		_check("rivals wait for the start", racers.all(func(racer: Racer) -> bool:
 				return racer.along <= 0.0 and racer.data == racer._whole and racer.linear_velocity.length() < 0.5))
 		world.car.place(Vector3(0, 0, 250), Vector3.BACK)
-		Input.action_press("accelerate")
-		await _wait(0.1)
-		Input.action_release("accelerate")
+		await _wait(0.5)
 		var seconds := 0.0
 		var put_back := 0
 		while seconds < 180.0 and racers.any(func(racer: Racer) -> bool: return racer.along < Track.length()):
@@ -490,7 +597,7 @@ func _check_rivals() -> void:
 			_check("a rival off the track goes back to it", Track.is_tarmac(racer.global_position))
 		world.free()
 		await process_frame
-	Racer.count = 0
+	Main.mode = Main.Mode.TIME_TRIAL
 	Track.use(Track.names()[0])
 
 
@@ -550,23 +657,33 @@ func _tiles_overlap(a: Transform3D, b: Transform3D) -> bool:
 func _check_spectators() -> void:
 	var stand := Bricks.new(Structure.new(LdrLoader.read(Circuit.FOLDER + "grandstand.ldr").parts))
 	stand.freeze = true
-	var camera := Camera3D.new()
-	root.add_child(camera)
+	var car := Node3D.new()
+	car.add_to_group(Figure.WATCHED)
+	root.add_child(car)
 	root.add_child(stand)
-	camera.make_current()
 	var crowd := stand.get_children().filter(func(node: Node) -> bool: return node is Spectator)
 	_check("a stand has eleven seated figures", crowd.size() == 11)
 	stand.sleeping = true
-	camera.position = Vector3(200, 1, 0)
+	car.position = Vector3(200, 1, 0)
 	_check("the crowd sits still when nobody is near", await _count_movers(crowd) == 0)
-	camera.position = Vector3(6, 1, 8)
-	_check("the crowd moves as the player comes past", await _count_movers(crowd) == crowd.size())
-	_check("heads turn to the player", crowd.all(func(figure: Spectator) -> bool:
-			return figure._joints["Head"].rotation.y > 0.3))
+	car.position = Vector3(6, 1, 8)
+	_check("the crowd moves as a car comes past", await _count_movers(crowd) == crowd.size())
+	var other: Node3D = car.duplicate()
+	root.add_child(other)
+	var turned := []
+	for x: float in [-8.0, 0.0, 8.0]:
+		car.position = Vector3(x, 1, 8)
+		other.position = Vector3(-x * 5.0, 1, 30)
+		for i in 10:
+			crowd[5]._process(0.1)
+		turned.append(crowd[5]._joints["Head"].rotation.y)
+	_check("heads follow the nearest car as it goes past %s" % [turned], turned[0] < -0.5 and turned[1] < 0.5
+			and turned[1] > -0.5 and turned[2] > 0.5)
+	other.free()
 	stand.sleeping = false
 	_check("the crowd keeps still while it is thrown about", await _count_movers(crowd) == 0)
 	stand.free()
-	camera.free()
+	car.free()
 
 
 ## How many figures move an arm in eight seconds.
@@ -610,15 +727,22 @@ func _check_bystanders() -> void:
 					closest = minf(closest, walker.floor_point().distance_to(other.floor_point()))
 	_check("in ten minutes they walk about (%.0f m) but never on the track" % walked, walked > 20.0 and on_track == 0)
 	_check("they keep out of each other (%.2f m)" % closest, closest > Crowd.RADIUS)
-	var camera := Camera3D.new()
-	root.add_child(camera)
-	camera.make_current()
-	camera.global_position = group.global_position + Vector3(8, 2, 0)
+	var car := Node3D.new()
+	car.add_to_group(Figure.WATCHED)
+	root.add_child(car)
+	car.global_position = group.global_position + Vector3(8, 2, 0)
 	for i in 200:
 		group._process(0.05)
-	_check("they wave as the player comes past", group.walkers.all(func(walker: Walker) -> bool:
+	_check("they wave as a car comes past", group.walkers.all(func(walker: Walker) -> bool:
 			return walker.route.is_empty() and walker.job == Walker.Job.WAVE))
-	camera.free()
+	var looks := []
+	for side: float in [-6.0, 6.0]:
+		car.global_position = Track.at(Track.bystanders.at + side).origin
+		for i in 20:
+			group._process(0.05)
+		looks.append(group.walkers[0]._joints["Head"].rotation.y)
+	_check("their heads follow the car %s" % [looks], absf(looks[0] - looks[1]) > 0.5)
+	car.free()
 	var hit := group.walkers[0]
 	var ball := RigidBody3D.new()
 	var shape := CollisionShape3D.new()
@@ -757,12 +881,9 @@ func _check_return_to_track() -> void:
 			car.linear_velocity.length() < 1.0 and car.global_basis.z.dot(Track.at(40.0).basis.z) > 0.99)
 	car.place(edge, Vector3.BACK)
 	await _wait(0.5)
-	var press := InputEventKey.new()
-	press.physical_keycode = KEY_R
-	press.pressed = true
-	root.push_input(press)
+	_menu_button(world._menu, "Rebuild").pressed.emit()
 	await _wait(0.2)
-	_check("R puts the car back in the middle", car.global_position.distance_to(middle) < 0.5)
+	_check("Rebuild puts the car back in the middle", car.global_position.distance_to(middle) < 0.5)
 	world.queue_free()
 	await process_frame
 
@@ -877,9 +998,9 @@ func _check_garage() -> void:
 	popup.index_pressed.emit(0)
 	var rivals: PopupMenu = garage.find_children("*", "MenuButton", true, false).filter(
 			func(menu: MenuButton) -> bool: return menu.text.begins_with("Rivals"))[0].get_popup()
+	rivals.index_pressed.emit(1)
+	_check("garage sets how many rivals race", Racer.count == 2 and rivals.item_count == Racer.GRID.size())
 	rivals.index_pressed.emit(2)
-	_check("garage sets how many rivals race", Racer.count == 2 and rivals.item_count == Racer.GRID.size() + 1)
-	rivals.index_pressed.emit(0)
 	_check("garage has a button to change the driver's appearance", garage.find_children("*", "Button", true, false).any(
 			func(button: Button) -> bool: return button.text == "Change appearance"))
 	for kind: String in ["pin", "mount", "fits"]:
@@ -934,7 +1055,7 @@ func _check_garage() -> void:
 			-garage._underside() * LdrLoader.METRES_PER_LDU)
 			and lift.position.y > garage.get_node("Building").position.y)
 	garage._name_box.text = "check car"
-	garage._race()
+	garage._race(Main.Mode.TIME_TRIAL)
 	await process_frame
 	_check("a car without a seat cannot race", current_scene == garage and garage._message.text == "No seat")
 	var width := garage._tray.size.x
@@ -942,14 +1063,14 @@ func _check_garage() -> void:
 		await _drag(await _tray_button(garage, "Seat"), _on_screen(garage, at))
 	_check("two seats clip on", garage.build.parts.size() == 14)
 	var seats := garage.build.parts.slice(12)
-	_check("Race! puts the driver in the first free seat", garage._seat_driver()
+	_check("Race puts the driver in the first free seat", garage._seat_driver()
 			and _driver_places(garage) == [seats[0].placement])
 	garage._seat_driver()
 	_check("a driver already in the car stays put", garage.build.parts.size() == 15)
 	await _drag(await _tray_button(garage, "Check"), _on_screen(garage, seats[1].placement * Vector3(0, -36, 22)))
 	_check("the panel is the same width for the driver", garage._tray.size.x == width)
 	_check("dragging the driver to another seat moves them", _driver_places(garage) == [seats[1].placement])
-	garage._race()
+	garage._race(Main.Mode.TIME_TRIAL)
 	await _wait(1.0)
 	var car: Car = current_scene.car
 	_check("race loads the garage's car", car.data.parts.size() == 15 and car.data.wheels.size() == 4
@@ -959,7 +1080,12 @@ func _check_garage() -> void:
 	_check("built car drives", car.forward_speed() > 3.0)
 	Input.action_release("accelerate")
 	await _check_chase_camera(current_scene)
-	_press("to_garage")
+	_press("menu")
+	_check("Esc stops the game", paused and current_scene._menu.visible)
+	_press("menu")
+	_check("Esc again goes on", not paused and not current_scene._menu.visible)
+	_press("menu")
+	_menu_button(current_scene._menu, "Garage").pressed.emit()
 	await _wait(0.1)
 	_check("garage reopens the same car", current_scene is Garage and current_scene.build.parts.size() == 15
 			and _driver_places(current_scene) == [seats[1].placement])

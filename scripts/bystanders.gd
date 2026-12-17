@@ -34,13 +34,13 @@ func _init(patch: Dictionary) -> void:
 
 
 func _process(delta: float) -> void:
-	# The camera follows the player.
-	var camera := get_viewport().get_camera_3d()
 	for walker in walkers:
-		if camera and walker.route.is_empty() \
-				and walker.global_position.distance_to(camera.global_position) < Spectator.CHEERING:
-			var to := to_local(camera.global_position) - walker.position
-			walker.facing = atan2(to.x, to.z)
+		var watched := walker.nearest_watched()
+		if watched and walker.route.is_empty() \
+				and walker.global_position.distance_to(watched.global_position) < Spectator.CHEERING:
+			var to := walker.to_local(watched.global_position)
+			walker.gaze = clampf(atan2(to.x, to.z), -Figure.WATCHING_TURN, Figure.WATCHING_TURN)
+			walker.facing = _to_track
 			walker.job = Walker.Job.WAVE
 			walker.seconds_left = 1.0
 		if walker.route.is_empty() and walker.seconds_left <= 0.0:

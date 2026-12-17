@@ -226,12 +226,13 @@ func save() -> bool:
 	return true
 
 
-func _race() -> void:
+func _race(mode: Main.Mode) -> void:
 	if _held_is_from_car:
 		undo()
 	if build.parts.is_empty():
 		_message.text = "No parts"
 	elif _seat_driver() and save():
+		Main.mode = mode
 		get_tree().change_scene_to_file("res://scenes/main.tscn")
 
 
@@ -553,17 +554,12 @@ func _build_interface() -> void:
 		Track.use(circuits.get_popup().get_item_text(index))
 		circuits.text = "Circuit: " + Track.name)
 	bar.add_child(circuits)
-	var rivals := MenuButton.new()
-	rivals.text = "Rivals: %d" % Racer.count
-	rivals.flat = false
-	rivals.focus_mode = Control.FOCUS_NONE
-	for i in Racer.GRID.size() + 1:
-		rivals.get_popup().add_item(str(i))
-	rivals.get_popup().index_pressed.connect(func(index: int) -> void:
-		Racer.count = index
-		rivals.text = "Rivals: %d" % index)
-	bar.add_child(rivals)
-	_add_button(bar, "Race!", _race)
+	_add_number_menu(bar, "Rivals", range(1, Racer.GRID.size() + 1), Racer.count,
+			func(number: int) -> void: Racer.count = number)
+	_add_number_menu(bar, "Laps", [1, 3, 5, 10], Main.race_laps,
+			func(number: int) -> void: Main.race_laps = number)
+	_add_button(bar, "Race", _race.bind(Main.Mode.RACE))
+	_add_button(bar, "Time trial", _race.bind(Main.Mode.TIME_TRIAL))
 
 	_message.position = Vector2(16, 56)
 	_report.position = Vector2(16, 88)
@@ -674,6 +670,19 @@ static func tray_theme() -> Theme:
 		result.set_stylebox("panel", type, behind)
 	result.set_stylebox("tabbar_background", "TabContainer", behind)
 	return result
+
+
+func _add_number_menu(to: Control, title: String, numbers: Array, now: int, choose: Callable) -> void:
+	var menu := MenuButton.new()
+	menu.text = "%s: %d" % [title, now]
+	menu.flat = false
+	menu.focus_mode = Control.FOCUS_NONE
+	for number: int in numbers:
+		menu.get_popup().add_item(str(number))
+	menu.get_popup().index_pressed.connect(func(index: int) -> void:
+		choose.call(numbers[index])
+		menu.text = "%s: %d" % [title, numbers[index]])
+	to.add_child(menu)
 
 
 func _add_button(to: Control, text: String, action: Callable) -> void:

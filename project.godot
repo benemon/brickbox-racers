@@ -32,13 +32,9 @@ steer_right={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"physical_keycode":68)]
 }
-to_garage={
+menu={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"physical_keycode":4194305)]
-}
-rebuild={
-"deadzone": 0.2,
-"events": [Object(InputEventKey,"physical_keycode":82)]
 }
 turn_part_left={
 "deadzone": 0.2,

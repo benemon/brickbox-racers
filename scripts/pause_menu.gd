@@ -1,0 +1,55 @@
+class_name PauseMenu
+extends CanvasLayer
+## The menu on Esc. The game stops while it is open.
+
+signal rebuild
+
+const KEYS := "W, S: accelerate, brake\nA, D: steer\nDrag: look\nScroll: up, down\nPinch, Shift-scroll: zoom"
+
+var _rebuild: Button
+
+
+func _init() -> void:
+	layer = 3
+	visible = false
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	var shade := ColorRect.new()
+	shade.color = Color(0, 0, 0, 0.5)
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(shade)
+	var middle := CenterContainer.new()
+	middle.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(middle)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 14)
+	middle.add_child(column)
+	column.add_child(MenuButtons.make("Resume", _show.bind(false)))
+	_rebuild = MenuButtons.make("Rebuild", func() -> void:
+		_show(false)
+		rebuild.emit())
+	column.add_child(_rebuild)
+	column.add_child(MenuButtons.make("Restart", func() -> void: MenuButtons.restart(self)))
+	column.add_child(MenuButtons.make("Garage", func() -> void: MenuButtons.to_garage(self)))
+	var keys := Label.new()
+	keys.text = KEYS
+	keys.add_theme_font_size_override("font_size", 26)
+	column.add_child(keys)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("menu"):
+		_show(not visible)
+
+
+func _exit_tree() -> void:
+	get_tree().paused = false
+
+
+## There is nothing to rebuild once the race is over.
+func allow_rebuild(allowed: bool) -> void:
+	_rebuild.disabled = not allowed
+
+
+func _show(is_open: bool) -> void:
+	visible = is_open
+	get_tree().paused = is_open

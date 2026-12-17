@@ -8,8 +8,8 @@ body and legs, or start from a ready-made one. The same driver races every car.
 
 Then comes the garage. The car sits on a lift with its front to the roller door. The camera can zoom out
 through the door, but not through the walls. Click a part in the tray, then click where it should
-clip on. Dragging works too. Click a part on the car to pick it up again. Race! saves the car and takes
-it to the track picked in the Circuit list, against up to three rivals. Controls are a small subset of Kerbal Space Program's vehicle assembly building:
+clip on. Dragging works too. Click a part on the car to pick it up again. Race and Time trial save the car
+and take it to the track picked in the Circuit list. Controls are a small subset of Kerbal Space Program's vehicle assembly building:
 
 | Control | Does |
 |---|---|
@@ -21,7 +21,7 @@ it to the track picked in the Circuit list, against up to three rivals. Controls
 | Cmd-Z | Undo |
 
 A car needs a seat to race. Drag the driver from the Driver tab to choose a seat,
-or press Race! and they take the first free one. Change appearance goes back to the
+or press Race and they take the first free one. Change appearance goes back to the
 driver's look.
 
 The people in the background are the ready-made drivers. They keep out of the way.
@@ -32,17 +32,21 @@ LDraw editor.
 Ready-made drivers are LDraw models in `drivers/`; add a file there to add one.
 What the driver can wear is listed in `data/driver_parts.json`.
 
-On the track, W/S accelerate and brake, A/D steer, R rebuilds the car, and Esc goes
-back to the garage. The map in the top right corner shows every car; yours is red.
-Rivals set off when you first accelerate.
-The look, scroll and zoom controls work there too. A lap counts if the car keeps
+On the track, W/S accelerate and brake, and A/D steer. Esc stops the game and opens a
+menu: resume, rebuild the car, restart, or go back to the garage. The map in the top
+right corner shows every car; yours is red. The look, scroll and zoom controls work
+there too.
+
+A race is against one to three rivals, over the number of laps picked in the garage. The
+big number is your place. The first three home stand on the podium. A time trial has
+no rivals and no end. A lap counts if the car keeps
 to the track all the way round. Each car's best lap on each circuit is kept under its
 name. After 5 seconds off the track, the car is put back where it left.
 
 Cars and scenery are bricks held together by their studs, so a hard enough hit breaks
 them. Speed, weight, where the hit lands and how many studs hold each part all count.
 A car that loses its driver, all its wheels or all its power is rebuilt on the track
-after 3 seconds. Smashed scenery stays smashed until the next race. The saved car
+after 3 seconds. Smashed scenery stays smashed until the race restarts. The saved car
 never changes. `STUD_HOLD` in `scripts/structure.gd` sets how strong a stud is.
 
 Cars are LDraw `.ldr` files, saved on a Mac in

@@ -13,7 +13,7 @@ const TOE := 11.0 * LdrLoader.METRES_PER_LDU
 ## How far arms drop from the driving position to hang down.
 const ARMS_DOWN := 0.5
 
-enum Job { WATCH, HAMMER, REACH, WAVE }
+enum Job { WATCH, HAMMER, REACH, WAVE, CHEER }
 
 ## The floor points still to walk to, in the crowd's space.
 var route: PackedVector2Array = []
@@ -21,6 +21,8 @@ var job := Job.WATCH
 ## Which way to face while working, as a turn about Y.
 var facing := 0.0
 var seconds_left := 0.0
+## Which way to look while waving, as a turn of the head.
+var gaze := 0.0
 
 var _step := 0.0
 var _swing := 0.0
@@ -87,7 +89,11 @@ func _pose(is_walking: bool, delta: float) -> void:
 				right = 0.15 * sin(_time * 3.0)
 				left = -0.15 * sin(_time * 3.0)
 			Job.WAVE:
+				look = gaze
 				right = -1.9 + 0.3 * sin(_time * 7.0)
+			Job.CHEER:
+				right = -2.0 + 0.3 * sin(_time * 9.0)
+				left = -2.0 - 0.3 * sin(_time * 9.0)
 	_turn_head(look, delta)
 	for arm: Array in [["Right arm", right], ["Left arm", left]]:
 		var basis_now := _joints[arm[0]].basis.get_rotation_quaternion()

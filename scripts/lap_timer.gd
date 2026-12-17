@@ -6,6 +6,11 @@ extends RefCounted
 var current := 0.0
 var last := 0.0
 var best := 0.0
+## How many laps have counted.
+var count := 0
+## How far it has driven since the start line, in metres. It stops at a missed corner,
+## and a lap that does not count adds nothing.
+var progress := 0.0
 
 var _running := false
 ## The sector to touch next. Sector 0 begins at the start line.
@@ -17,7 +22,15 @@ var _was_in := 0
 func step(where: Vector3, delta: float) -> bool:
 	if _running:
 		current += delta
-	var sector := Track.sector(where)
+	var along := Track.along(where)
+	var sector := Track.sector(along)
+	var finished := _touch(sector, where)
+	if _running and sector == posmod(_next - 1, Track.SECTORS):
+		progress = count * Track.length() + along
+	return finished
+
+
+func _touch(sector: int, where: Vector3) -> bool:
 	var crossed_line := _was_in == Track.SECTORS - 1 and sector == 0
 	_was_in = sector
 	if crossed_line and _next != 0:
@@ -33,6 +46,7 @@ func step(where: Vector3, delta: float) -> bool:
 		return false
 	var finished := _running
 	if finished:
+		count += 1
 		last = current
 		best = last if best == 0.0 else minf(best, last)
 	_running = true
