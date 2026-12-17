@@ -64,13 +64,18 @@ func _follow_track() -> void:
 			along = from + i * 0.5
 
 
+## The fastest a rival goes at a distance past the start line, in metres a second.
+static func speed_at(metres: float) -> float:
+	var bend := Track.at(metres + 3.0).basis.z.angle_to(Track.at(metres + 13.0).basis.z)
+	return lerpf(FASTEST, SLOWEST, minf(bend, 1.0))
+
+
 func _controls() -> Vector2:
 	if driven_by == Hands.NOBODY:
 		return Vector2.ZERO
 	if driven_by == Hands.PLAYER:
 		return super()
-	var bend := Track.at(along + 3.0).basis.z.angle_to(Track.at(along + 13.0).basis.z)
-	var limit := lerpf(FASTEST, SLOWEST, minf(bend, 1.0)) * pace
+	var limit := speed_at(along) * pace
 	var left := lane
 	for other in cars:
 		var there := to_local(other.global_position)

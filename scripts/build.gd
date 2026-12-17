@@ -1,7 +1,7 @@
 class_name Build
 extends RefCounted
 ## The parts of a car in the garage, and the rules for clipping them together.
-## Works in LDraw axes and LDU. Every part stands upright, as no part in the
+## Works in LDraw axes and LDU. Every part with studs stands upright, as no part in the
 ## catalogue has a sideways stud to build on.
 
 ## Gap allowed before two parts count as overlapping.
@@ -44,6 +44,17 @@ static func clips(part: CarData.Part) -> Clips:
 		found.gives[spec.pin] = spec.pins.map(func(pin: Array) -> Transform3D:
 			# A wheel's outer face is its -Z side, so turn that away from the part.
 			return Transform3D(Basis(Vector3.UP, atan2(-pin[0], -pin[2])), Vector3(pin[0], pin[1], pin[2])))
+	# An exhaust pipe can point any of four ways round its pin, which goes in from either side.
+	if spec.has("turns"):
+		var pin: Transform3D = found.gives[spec.pin][0]
+		found.gives[spec.pin] = range(spec.turns).map(func(i: int) -> Transform3D:
+			return pin.rotated_local(Vector3.BACK, TAU * i / spec.turns))
+	if spec.has("holes"):
+		found.takes["pin_hole"] = []
+		for hole: Array in spec.holes:
+			for side: float in [0.0, PI]:
+				found.takes["pin_hole"].append(
+						Transform3D(Basis(Vector3.UP, side), Vector3(hole[0], hole[1], hole[2])))
 	_clips[part.id] = found
 	return found
 
@@ -223,7 +234,7 @@ static func _add_moves(moves: Dictionary[Vector3i, Dictionary], part: CarData.Pa
 				var turn := Basis.IDENTITY if kind == "stud" else to.basis * from.basis.inverse()
 				var move := Transform3D(turn, to.origin - turn * from.origin)
 				var place := Vector3i((move.origin * 2.0).round())
-				moves.get_or_add(place, {})[Vector3i((turn.x * 2.0).round())] = move
+				moves.get_or_add(place, {})[[(turn.x * 2.0).round(), (turn.y * 2.0).round()]] = move
 
 
 static func moved(group: Array[CarData.Part], move: Transform3D) -> Array[CarData.Part]:

@@ -36,6 +36,7 @@ func _run() -> void:
 		_check_drivers()
 		await _check_driver_maker()
 		_check_crowd(current_scene.get_node("Building/Crowd"))
+		unload_current_scene()
 		await _check_circuits()
 		await _check_buildings()
 		await _check_bystanders()
@@ -55,6 +56,7 @@ func _run() -> void:
 		await _check_crash_camera()
 
 	_check_clipping()
+	_check_exhausts()
 	await _check_garage()
 
 	Garage.car_path = "res://cars/low_light.ldr"
@@ -335,6 +337,7 @@ func _check_saved_games() -> void:
 	_check("and on again", tune.playing)
 	SavedGame.is_mean = false
 	SavedGame.wins = {}
+	unload_current_scene()
 
 
 ## A new driver, then changes to one.
@@ -379,6 +382,9 @@ func _check_driver_maker() -> void:
 	maker.choose("Body", options.Body[4])
 	_check("arms match a new body", maker.design.part_of("Left arm")[1] == options.Body[4].colour)
 	maker.recolour("Body", "25")
+	var shown := maker._swatches.filter(func(swatch: Array) -> bool:
+			return swatch[1] == "Body" and swatch[0].button_pressed)
+	_check("the driver's colours show which is worn", shown.size() == 1 and shown[0][2] == "25")
 	_check("arms match a new body colour", maker.design.part_of("Left arm")[1] == "25")
 	maker.choose("Legs", options.Legs[2])
 	maker.recolour("Legs", "1")
@@ -402,6 +408,25 @@ func _check_driver_maker() -> void:
 	await _wait(0.1)
 	_check("changing a driver starts from how they are",
 			current_scene.design.text() == saved.text() and current_scene._name_box.text == "Check")
+	await _push_escape()
+	_check("Esc opens a menu while making a driver", paused)
+	_menu_button(current_scene, "Garage").pressed.emit()
+	await _wait(0.1)
+	_check("which goes back to the garage", current_scene is Garage and not paused)
+	current_scene._name_box.grab_focus()
+	await _push_escape()
+	_check("Esc opens a menu in the garage, even while typing", paused and Music.player.can_process())
+	await _push_escape()
+	_check("Esc again goes on building", not paused and current_scene is Garage)
+	await _push_escape()
+	_menu_button(current_scene, "Main menu").pressed.emit()
+	await _wait(0.1)
+	_check("the garage's menu goes to the main menu", current_scene is MainMenu and not paused)
+	current_scene.show_settings()
+	await _push_escape()
+	_check("Esc goes back from the settings", current_scene.find_child("Continue", true, false) != null)
+	change_scene_to_file("res://scenes/garage.tscn")
+	await _wait(0.1)
 
 
 ## Twenty minutes of the garage, with a big car arriving half way through.
@@ -698,7 +723,7 @@ func _check_rivals() -> void:
 
 
 func _check_circuits() -> void:
-	for circuit: String in Track.names():
+	for circuit: String in Track.names() + [Track.TEST]:
 		Track.use(circuit)
 		var demolition := Demolition.new()
 		var scene := Circuit.new()
@@ -976,8 +1001,9 @@ func _check_crash_camera() -> void:
 	for speed: float in [60.0, 90.0]:
 		var world: Main = load("res://scenes/main.tscn").instantiate()
 		root.add_child(world)
-		await _wait(1.0)
 		var car := world.car
+		car.place(Track.at(20.0).origin, Track.at(20.0).basis.z)
+		await _wait(2.0)
 		car.driven_by = Racer.Hands.NOBODY
 		var wall := Bricks.new(Structure.new(LdrLoader.read("res://scenery/wall.ldr").parts))
 		world.add_child(wall)
@@ -1023,6 +1049,7 @@ func _check_controller() -> void:
 	Main.mode = Main.Mode.TEST_DRIVE
 	var world: Main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(world)
+	world.car.place(Track.at(20.0).origin, Track.at(20.0).basis.z)
 	await _wait(0.5)
 	_move_stick(JOY_AXIS_TRIGGER_RIGHT, 1.0)
 	await _wait(2.0)
@@ -1056,6 +1083,16 @@ func _check_controller() -> void:
 	await process_frame
 
 
+func _push_escape() -> void:
+	var key := InputEventKey.new()
+	key.keycode = KEY_ESCAPE
+	key.physical_keycode = KEY_ESCAPE
+	key.pressed = true
+	root.push_input(key)
+	await process_frame
+	await process_frame
+
+
 func _move_stick(axis: JoyAxis, to: float) -> void:
 	var event := InputEventJoypadMotion.new()
 	event.axis = axis
@@ -1085,7 +1122,7 @@ func _check_mean() -> void:
 	root.add_child(world)
 	var race := world.race
 	var wins := SavedGame.wins.duplicate()
-	_check("Mean leaves Rebuild out of the menu", not _menu_button(world._menu, "Rebuild").visible)
+	_check("Mean leaves Rebuild out of the menu", world._menu.find_child("Rebuild", true, false) == null)
 	await _wait(Race.SECONDS_TO_GO + 2.0)
 	var rival := race.racers[1]
 	_take_off(rival, "driver")
@@ -1142,7 +1179,7 @@ func _check_mean() -> void:
 	_take_off(world.car, "driver")
 	await _wait(Main.SECONDS_WRECKED + 0.5)
 	_check("a test drive still rebuilds the car", not world.car.is_wrecked() and world._results == null
-			and _menu_button(world._menu, "Rebuild").visible)
+			and not _menu_button(world._menu, "Rebuild").disabled)
 	world.free()
 	SavedGame.is_mean = false
 	Main.race_laps = 3
@@ -1170,7 +1207,7 @@ func _check_test_drive() -> void:
 	for scenery in world.get_node("Circuit").get_children():
 		if scenery is Bricks:
 			scenery.queue_free()
-	var grass := Track.at(30.0, 16.0).origin
+	var grass := Track.at(30.0, -16.0).origin
 	car.place(grass, Vector3.RIGHT)
 	await _wait(Main.SECONDS_OFF_TRACK + 1.0)
 	_check("a test drive leaves the car on the grass", car.global_position.distance_to(grass) < 2.0
@@ -1193,10 +1230,93 @@ func _check_test_drive() -> void:
 			and "Top speed: %d km/h" % world._top_speed in world.get_node("HUD/Figures").text)
 	var shown := ["Time", "LapTimes", "Figures", "Lap", "Speed", "Position", "MiniMap"].filter(
 			func(element: String) -> bool: return world.get_node("HUD/" + element).visible)
+	await _check_garage_drive(world)
 	_check("a test drive shows speed, figures and the map %s" % [shown], shown == ["Figures", "Speed", "MiniMap"])
 	Main.mode = Main.Mode.TIME_TRIAL
 	world.free()
 	await process_frame
+
+
+## Out of the garage, into its wall, then back in to park.
+func _check_garage_drive(world: Main) -> void:
+	var car := world.car
+	if not LDrawLibrary.is_installed():
+		return
+	_check("no rivals lap during a test drive", world.find_children("*", "Lapper", true, false).is_empty())
+	var bricks: Scenery = world.find_child("Bricks", true, false)
+	var whole := bricks.get_child_count()
+	world._left_at = Vector3.ZERO
+	world._rebuild()
+	await _wait(1.0)
+	_check("a test drive starts in the garage, facing out", Track.GARAGE.has_point(Vector2(car.global_position.x,
+			car.global_position.z)) and car.global_basis.z.z > 0.99)
+	_check("the car can stand in the garage before it has been out", world.is_inside_tree() and not world._has_left)
+	var crowd: Crowd = world.find_child("Crowd", true, false)
+	await _wait(8.0)
+	var in_the_way := crowd.walkers.filter(func(walker: Walker) -> bool:
+			return Main.WAY_OUT.has_point(walker.position * Vector3(1, 0, 1)))
+	_check("figures keep out of the way", crowd.walkers.size() == Crowd.COUNT and in_the_way.is_empty()
+			and [0.0, 4.0, 12.0].all(func(z: float) -> bool: return crowd._grid.is_point_solid(Crowd._cell(Vector2(0, z)))))
+	Input.action_press("accelerate")
+	var seconds := 0.0
+	while car.global_position.z < 30.0 and seconds < 12.0:
+		await physics_frame
+		seconds += 1.0 / 60.0
+	Input.action_release("accelerate")
+	_check("the car drives out to the pit lane in one piece (%.1f s)" % seconds, car.global_position.z >= 30.0
+			and car.data == car._whole and Track.is_tarmac(car.global_position))
+	_check("grass beside the drive is not the pit lane", not Track.is_tarmac(Vector3(9, 0, 20)))
+
+	car.place(Vector3(6.2, 0, 14), Vector3.FORWARD)
+	await _wait(0.2)
+	car.linear_velocity = Vector3.FORWARD * 22.0
+	await _wait(1.5)
+	_check("the garage breaks the car, and stays up", car.data != car._whole and car.global_position.z > 7.0
+			and bricks.get_child_count() == whole)
+
+	car.keeps_damage = false
+	car.place(Vector3(0, 0, 20), Vector3.FORWARD)
+	await _wait(0.5)
+	change_scene_to_file("res://scenes/main_menu.tscn")
+	await _wait(0.1)
+	_check("passing the garage is not parking", current_scene is MainMenu)
+	car.place(Vector3(0, 0, 2), Vector3.FORWARD)
+	await _wait(Main.SECONDS_TO_PARK + 1.0)
+	_check("stopping in the garage goes back to building", current_scene is Garage)
+	world._has_left = false
+	var lappers := current_scene.find_children("*", "Lapper", true, false)
+	var before := lappers.map(func(lapper: Lapper) -> float: return lapper._along)
+	await _wait(3.0)
+	_check("three rivals lap the track outside", lappers.size() == 3 and range(3).all(
+			func(i: int) -> bool: return lappers[i]._along > before[i] + 10.0))
+	var camera: Camera3D = current_scene._camera
+	_check("building starts behind the car, looking at the door", camera.global_position.z < -2.0
+			and -camera.global_basis.z.z > 0.5)
+	unload_current_scene()
+
+
+## Exhausts clip on as the real ones do: the pipe by its pin, in a brick with a hole.
+func _check_exhausts() -> void:
+	if not LDrawLibrary.is_installed():
+		return
+	var build := Build.new()
+	build.parts = [LdrLoader.make_part("3700", "4", Transform3D.IDENTITY)]
+	var pipe: Array[CarData.Part] = [LdrLoader.make_part("40620", "71", Transform3D.IDENTITY)]
+	var ways := {}
+	for pointer: Vector3 in [Vector3(0, -50, 20), Vector3(60, 10, 20), Vector3(-60, 10, 20), Vector3(0, -50, -20)]:
+		var spot: Variant = build.find_spot(pipe, pipe[0], pointer)
+		if spot != null:
+			var on := Build.moved(pipe, spot)[0]
+			if Build.are_joined(build.parts[0], on) and not Build.clash(build.parts[0], on):
+				ways[(Build.bounds(on).get_center() / 20.0).round()] = true
+	_check("an exhaust pipe goes up or along, on either side %s" % [ways.keys()], ways.size() == 4)
+	_check("an exhaust pipe needs a hole", not _finds_spot("3004", "40620"))
+	build.parts.append(Build.moved(pipe, build.find_spot(pipe, pipe[0], Vector3(0, -50, 20)))[0])
+	var below: Array[CarData.Part] = [LdrLoader.make_part("40620", "71", Transform3D.IDENTITY)]
+	_check("a hole takes one pipe", build.find_spot(below, below[0], Vector3(0, 60, -20)) == null)
+	_check("a pipe is held on", Structure.new(build.parts).pieces().size() == 1)
+	_check("exhaust ports clip on top of a brick and under one", _joins("3004", "61072", Vector3(0, -8, 0))
+			and _joins("61072", "3004", Vector3(0, -24, 0)))
 
 
 func _check_return_to_track() -> void:
@@ -1340,7 +1460,19 @@ func _check_garage() -> void:
 	var popup: PopupMenu = menus[0].get_popup()
 	_check("garage lists every circuit", popup.item_count == Track.names().size() and popup.item_count == 5)
 	popup.index_pressed.emit(3)
-	_check("choosing a circuit changes the track", Track.name == Track.names()[3]
+	var swatches := garage.find_children("*", "Button", true, false).filter(
+			func(button: Button) -> bool: return button.name in Garage.SWATCHES)
+	var picked := func() -> Array:
+		return swatches.filter(func(swatch: Button) -> bool: return swatch.button_pressed).map(
+				func(swatch: Button) -> String: return swatch.name)
+	var at_first: Array = picked.call()
+	swatches[3].button_pressed = true
+	swatches[3].pressed.emit()
+	_check("the colour picker shows which colour is picked", at_first == [Garage.SWATCHES[0]]
+			and picked.call() == [Garage.SWATCHES[3]] and garage._colour == Garage.SWATCHES[3])
+	swatches[0].button_pressed = true
+	swatches[0].pressed.emit()
+	_check("choosing a circuit changes the track", Track.chosen == Track.names()[3]
 			and menus[0].text == "Track: " + Track.names()[3])
 	popup.index_pressed.emit(0)
 	var rivals: PopupMenu = garage.find_children("*", "MenuButton", true, false).filter(
@@ -1352,7 +1484,7 @@ func _check_garage() -> void:
 			func(button: Button) -> bool: return button.text == "Change appearance"))
 	for kind: String in ["pin", "mount", "fits"]:
 		var sizes := LdrLoader.catalogue().values().filter(
-				func(spec: Dictionary) -> bool: return spec.has(kind) and spec.get("mount") != "technic_axle"
+				func(spec: Dictionary) -> bool: return spec.has(kind) and spec.group == "Wheels" and spec.get("mount") != "technic_axle"
 				).map(func(spec: Dictionary) -> float: return spec.size[0])
 		var sorted := sizes.duplicate()
 		sorted.sort()

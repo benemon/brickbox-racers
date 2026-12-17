@@ -64,6 +64,7 @@ func _ready() -> void:
 		walker.position = Vector3(start[0].x, 0, start[0].y)
 		walker.rotation.y = start[1]
 		_give_job(walker, start)
+		walker.fall_when_hit(walkers)
 		walkers.append(walker)
 		add_child(walker)
 

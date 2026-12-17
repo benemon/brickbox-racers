@@ -25,6 +25,8 @@ var _yaw := 0.0
 var _pitch := 0.03
 var _name_box := LineEdit.new()
 var _message := Label.new()
+## Each swatch, with the piece it colours and its colour.
+var _swatches: Array[Array] = []
 var _panel := PanelContainer.new()
 
 @onready var _figure: MeshInstance3D = $Figure
@@ -101,6 +103,10 @@ func finish() -> void:
 func _show_figure() -> void:
 	_figure.mesh = LDrawLibrary.mesh_from(design.standing())
 	PartVisual.paint(_figure, Color.GRAY)
+	for swatch in _swatches:
+		var pieces: Array = COLOURED_WITH.get(swatch[1], [swatch[1]])
+		var worn := design.part_of(pieces[0])
+		swatch[0].set_pressed_no_signal(not worn.is_empty() and worn[1] == swatch[2])
 	_figure.position.y = -_figure.mesh.get_aabb().position.y
 
 
@@ -122,8 +128,12 @@ func _build_interface() -> void:
 	bar.add_child(done)
 	var back := Button.new()
 	back.text = "Back"
-	back.pressed.connect(func() -> void:
-		get_tree().change_scene_to_file("res://scenes/%s.tscn" % ("main_menu" if is_new else "garage")))
+	var go_back := get_tree().change_scene_to_file.bind("res://scenes/%s.tscn" % ("main_menu" if is_new else "garage"))
+	back.pressed.connect(go_back)
+	add_child(PauseMenu.new([
+		["Main menu" if is_new else "Garage", "1", go_back],
+		["Quit", "4", get_tree().quit],
+	]))
 	bar.add_child(back)
 	for control: Control in [_name_box, done, back, _message]:
 		control.add_theme_font_size_override("font_size", 24)
@@ -186,5 +196,8 @@ func _add_picture(to: GridContainer, button: PictureButton, action: Callable) ->
 func _add_colours(tab: VBoxContainer, piece: String) -> void:
 	var colours := HFlowContainer.new()
 	tab.add_child(colours)
+	var group := ButtonGroup.new()
 	for code in COLOURS:
-		colours.add_child(Garage.make_swatch(code, recolour.bind(piece, code)))
+		var swatch := Garage.make_swatch(code, recolour.bind(piece, code), group)
+		colours.add_child(swatch)
+		_swatches.append([swatch, piece, code])

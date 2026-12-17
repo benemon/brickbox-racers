@@ -3,9 +3,6 @@ extends Node3D
 ## Figures who stroll about a round patch of ground by the track until something
 ## hits them.
 
-const SIZE := Vector3(0.7, 1.3, 0.48)
-const LIFT := 2.0
-
 var walkers: Array[Walker] = []
 var _radius: float
 ## The way to face to watch the track.
@@ -22,13 +19,7 @@ func _init(patch: Dictionary) -> void:
 		walker.position = Vector3(at.x, 0, at.y)
 		walker.rotation.y = _to_track
 		_wait(walker)
-		var touch := Area3D.new()
-		touch.add_child(_shape())
-		touch.body_entered.connect(func(body: Node3D) -> void:
-			if body is RigidBody3D and walker in walkers:
-				walkers.erase(walker)
-				_knock.call_deferred(walker, body.linear_velocity))
-		walker.add_child(touch)
+		walker.fall_when_hit(walkers)
 		walkers.append(walker)
 		add_child(walker)
 
@@ -64,22 +55,3 @@ func _is_clear(walker: Walker, to: Vector2) -> bool:
 		var gap := Geometry2D.get_closest_points_between_segments(
 				walker.floor_point(), to, other.floor_point(), goal)
 		return other == walker or gap[0].distance_to(gap[1]) > Crowd.RADIUS * 2.0)
-
-
-func _knock(walker: Walker, speed: Vector3) -> void:
-	var body := RigidBody3D.new()
-	body.mass = LdrLoader.catalogue()[DriverDesign.player].mass_g * LdrLoader.KG_PER_GRAM
-	body.transform = walker.transform
-	body.add_child(_shape())
-	add_child(body)
-	walker.reparent(body)
-	body.linear_velocity = speed + Vector3.UP * LIFT
-	body.angular_velocity = Vector3(randf_range(-5, 5), randf_range(-5, 5), randf_range(-5, 5))
-
-
-func _shape() -> CollisionShape3D:
-	var shape := CollisionShape3D.new()
-	shape.shape = BoxShape3D.new()
-	shape.shape.size = SIZE
-	shape.position.y = SIZE.y / 2.0
-	return shape

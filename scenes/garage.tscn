@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://scripts/garage.gd" id="garage"]
 [ext_resource type="PackedScene" path="res://scenes/garage_building.tscn" id="building"]
+[ext_resource type="PackedScene" path="res://scenes/test_track.tscn" id="test_track"]
 [ext_resource type="Script" path="res://scripts/scenery.gd" id="scenery"]
 
 [node name="Garage" type="Node3D"]
@@ -9,8 +10,10 @@ script = ExtResource("garage")
 
 [node name="Building" parent="." instance=ExtResource("building")]
 
+[node name="TestTrack" parent="Building" instance=ExtResource("test_track")]
+
 [node name="Front" type="Label3D" parent="Building"]
-transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0.02, 5)
+transform = Transform3D(-1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0.02, 5)
 pixel_size = 0.012
 text = "FRONT"
 outline_size = 0

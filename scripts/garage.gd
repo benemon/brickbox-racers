@@ -42,7 +42,8 @@ var _colour := "4"
 var _history: Array[Array] = []
 var _pointer := Vector2.ZERO
 var _pressed_at := Vector2.ZERO
-var _yaw := 0.6
+## Starts behind the car, looking at the door.
+var _yaw := PI + 0.5
 var _pitch := 0.45
 var _distance := 5.0
 ## Whether the camera has been zoomed out through the doorway.
@@ -523,6 +524,14 @@ static func frame(camera: Camera3D, field_of_view: float, tray_width: float, lif
 
 
 func _build_interface() -> void:
+	add_child(PauseMenu.new([
+		["Main menu", "1", func() -> void:
+			if save():
+				get_tree().change_scene_to_file("res://scenes/main_menu.tscn")],
+		["Quit", "4", func() -> void:
+			if save():
+				get_tree().quit()],
+	]))
 	var layer := CanvasLayer.new()
 	add_child(layer)
 
@@ -532,9 +541,6 @@ func _build_interface() -> void:
 	layer.add_child(bar)
 	_name_box.custom_minimum_size.x = 200
 	_name_box.text_submitted.connect(func(_text: String) -> void: _name_box.release_focus())
-	_add_button(bar, "Menu", func() -> void:
-		if save():
-			get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
 	bar.add_child(_name_box)
 	_add_button(bar, "Save", save)
 	_add_button(bar, "New", func() -> void:
@@ -551,15 +557,15 @@ func _build_interface() -> void:
 	bar.add_child(_open_menu)
 	_add_button(bar, "Undo", undo)
 	var circuits := MenuButton.new()
-	circuits.text = "Track: " + Track.name
+	circuits.text = "Track: " + Track.chosen
 	circuits.flat = false
 	circuits.focus_mode = Control.FOCUS_NONE
 	for circuit: String in Track.names():
 		var won: int = SavedGame.wins.get(circuit, 0)
 		circuits.get_popup().add_item(circuit if won == 0 else "%s (wins: %d)" % [circuit, won])
 	circuits.get_popup().index_pressed.connect(func(index: int) -> void:
-		Track.use(Track.names()[index])
-		circuits.text = "Track: " + Track.name)
+		Track.chosen = Track.names()[index]
+		circuits.text = "Track: " + Track.chosen)
 	bar.add_child(circuits)
 	_add_number_menu(bar, "Rivals", range(1, Racer.GRID.size() + 1), Racer.count,
 			func(number: int) -> void: Racer.count = number)
@@ -605,8 +611,11 @@ func _build_interface() -> void:
 		_show_driver()
 	var colours := HBoxContainer.new()
 	column.add_child(colours)
+	var group := ButtonGroup.new()
 	for code in SWATCHES:
-		colours.add_child(make_swatch(code, _set_colour.bind(code)))
+		var swatch := make_swatch(code, _set_colour.bind(code), group)
+		swatch.set_pressed_no_signal(code == _colour)
+		colours.add_child(swatch)
 	var tabs := TabContainer.new()
 	tabs.clip_tabs = false
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -647,13 +656,25 @@ func _tray_row(tabs: TabContainer, group: String, size: String) -> HFlowContaine
 	return row
 
 
-static func make_swatch(code: String, action: Callable) -> ColorRect:
-	var swatch := ColorRect.new()
-	swatch.color = LdrLoader.colour(code)
+## A square of colour. The one picked in its group has a white frame with a dark edge, to
+## show on any colour.
+static func make_swatch(code: String, action: Callable, group: ButtonGroup) -> Button:
+	var swatch := Button.new()
+	swatch.name = code
+	swatch.toggle_mode = true
+	swatch.button_group = group
+	swatch.focus_mode = Control.FOCUS_NONE
 	swatch.custom_minimum_size = Vector2(44, 44)
-	swatch.gui_input.connect(func(event: InputEvent) -> void:
-		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			action.call())
+	for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = LdrLoader.colour(code)
+		swatch.add_theme_stylebox_override(state, box)
+	swatch.draw.connect(func() -> void:
+		if swatch.button_pressed:
+			var edge := Rect2(Vector2.ZERO, swatch.size)
+			swatch.draw_rect(edge.grow(-2.5), Color.WHITE, false, 5.0)
+			swatch.draw_rect(edge.grow(-6.0), Color.BLACK, false, 2.0))
+	swatch.pressed.connect(action)
 	return swatch
 
 

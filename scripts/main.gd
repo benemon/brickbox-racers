@@ -3,6 +3,7 @@ extends Node3D
 
 enum Mode { RACE, TIME_TRIAL, TEST_DRIVE }
 
+const KEYS := "W, S or triggers: accelerate, brake\nA, D or left stick: steer\nDrag: look\nScroll: up, down\nPinch, Shift-scroll: zoom"
 ## Metres behind the start line.
 const START := 4.0
 const SECONDS_OFF_TRACK := 5.0
@@ -17,6 +18,12 @@ const SECONDS_TO_PODIUM := 3.0
 ## How long a new position must last before it shows, so that it does not flicker when
 ## two cars are side by side.
 const SECONDS_IN_POSITION := 0.25
+## How long to go slower than this, in km/h, in the garage before building starts again.
+## Cars roll a long way, so few stand quite still.
+const PARKING := 4.0
+const SECONDS_TO_PARK := 0.5
+## The way out of the garage, kept clear of figures.
+const WAY_OUT := AABB(Vector3(-1.5, 0, -3), Vector3(3, 2, 19))
 
 static var mode := Mode.RACE
 static var race_laps := 3
@@ -41,11 +48,18 @@ var _top_speed := 0.0
 var _best_sprint := 0.0
 ## Seconds since the car last stood still, or INF once it has reached SPRINT.
 var _sprint := INF
-var _menu := PauseMenu.new()
+## Whether a test drive has been out of the garage.
+var _has_left := false
+var _parked_for := 0.0
+var _menu: PauseMenu
 
 @onready var _camera: ChaseCamera = $Camera
 @onready var _warning: Label = $HUD/Warning
 @onready var _position: Label = $HUD/Position
+
+
+func _enter_tree() -> void:
+	Track.use(Track.TEST if mode == Mode.TEST_DRIVE else Track.chosen)
 
 
 func _ready() -> void:
@@ -55,6 +69,9 @@ func _ready() -> void:
 	if LDrawLibrary.is_installed():
 		$Circuit.add_scenery(_demolition)
 	var start := Track.at(-START)
+	if mode == Mode.TEST_DRIVE:
+		_add_garage()
+		start = Transform3D.IDENTITY
 	_left_at = start.origin
 	car = Racer.new(LdrLoader.load_car(Garage.car_path))
 	car.along = -START
@@ -63,9 +80,13 @@ func _ready() -> void:
 	_camera.global_position = start * Vector3(0, 3, -6)
 	_best_laps.load(SavedGame.folder + SavedGame.BEST_LAPS)
 	laps.best = _best_laps.get_value(Track.name, car.data.name, 0.0)
-	_menu.rebuild.connect(_rebuild)
-	if car.keeps_damage:
-		_menu.leave_out_rebuild()
+	var buttons: Array[Array] = [
+		["Restart", "1", get_tree().reload_current_scene],
+		["Garage", "4", get_tree().change_scene_to_file.bind("res://scenes/garage.tscn")],
+	]
+	if not car.keeps_damage:
+		buttons.push_front(["Rebuild", "14", _rebuild])
+	_menu = PauseMenu.new(buttons, KEYS)
 	add_child(_menu)
 	if mode == Mode.RACE:
 		_start_race()
@@ -97,6 +118,7 @@ func _physics_process(delta: float) -> void:
 		_return_to_track(delta)
 		if mode == Mode.TEST_DRIVE:
 			_measure(delta)
+			_park(delta)
 		else:
 			_time_lap(delta)
 	if race:
@@ -115,6 +137,27 @@ func _time_lap(delta: float) -> void:
 		car.along = laps.progress
 	if laps.last == INF and laps.current == 0.0:
 		_say("Missed a corner: lap not counted", 3.0)
+
+
+func _add_garage() -> void:
+	var building: Node3D = load("res://scenes/garage_building.tscn").instantiate()
+	# The grass is at the height of the garage's floor.
+	building.position.y = 0.005
+	building.get_node("Crowd").car_grew(WAY_OUT)
+	add_child(building)
+	building.get_node("Bricks").make_solid()
+	# As in the garage, where the floor would shine too much.
+	$Sun.light_specular = 0.1
+
+
+## Goes back to building once the car stops in the garage.
+func _park(delta: float) -> void:
+	var is_in := Track.GARAGE.has_point(Vector2(car.global_position.x, car.global_position.z))
+	_has_left = _has_left or not is_in
+	var is_parked := _has_left and is_in and not car.is_wrecked() and car.linear_velocity.length() * 3.6 < PARKING
+	_parked_for = _parked_for + delta if is_parked else 0.0
+	if _parked_for >= SECONDS_TO_PARK:
+		get_tree().change_scene_to_file("res://scenes/garage.tscn")
 
 
 func _measure(delta: float) -> void:
@@ -149,7 +192,9 @@ func _run_race() -> void:
 
 
 func _show_results(title: String) -> void:
-	_menu.allow_rebuild(false)
+	# There is nothing to rebuild once the race is over.
+	if not car.keeps_damage:
+		_menu.disable("Rebuild")
 	_results = Results.new(title, race)
 	_results.podium.connect(_show_podium)
 	add_child(_results)
@@ -225,6 +270,9 @@ func _rebuild() -> void:
 	_off_track_for = 0.0
 	_wrecked_for = 0.0
 	var middle := Track.nearest_middle(_left_at)
+	if Track.pit and Track.DRIVE.has_point(Vector2(_left_at.x, _left_at.z)):
+		middle = Transform3D.IDENTITY
+		_has_left = false
 	car.place(middle.origin, middle.basis.z)
 
 

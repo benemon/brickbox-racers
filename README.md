@@ -38,8 +38,8 @@ Ready-made drivers are LDraw models in `drivers/`; add a file there to add one.
 What the driver can wear is listed in `data/driver_parts.json`.
 
 On the track, W/S accelerate and brake, and A/D steer. On a controller, use the triggers
-and the left stick. Esc, or the menu button, stops the game and opens a
-menu: resume, rebuild the car, restart, or go back to the garage. The map in the top
+and the left stick. Esc, or the menu button, opens a menu in every scene. On the track it
+stops the game: resume, rebuild the car, restart, or go back to the garage. The map in the top
 right corner shows every car; yours is red. The look, scroll and zoom controls work
 there too.
 
@@ -74,6 +74,10 @@ bend as x, z and radius; a radius of 0 is a point on a straight. The first corne
 start line. `scenery` places models from `scenery/` at a distance round the lap (`at`)
 and to the left (`side`; negative is right). `every` and `count` repeat one, and `turn`
 rotates it in degrees. Minifigures set the scale of the buildings: each has a door they fit through.
+
+The test track outside the garage is in the same file, but not in the Track list. It has
+the garage at its origin, and `pit` lists the bends of its pit lane. A test drive starts
+in the garage, and stopping in there again goes back to building.
 
 ## Brick models
 

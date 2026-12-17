@@ -1,0 +1,64 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/circuit.gd" id="circuit"]
+[ext_resource type="Shader" path="res://scenes/ground.gdshader" id="ground_shader"]
+[ext_resource type="Shader" path="res://scenes/road.gdshader" id="road_shader"]
+
+[sub_resource type="ShaderMaterial" id="ground_material"]
+shader = ExtResource("ground_shader")
+
+[sub_resource type="ShaderMaterial" id="road_material"]
+shader = ExtResource("road_shader")
+
+[sub_resource type="ShaderMaterial" id="pit_material"]
+shader = ExtResource("road_shader")
+shader_parameter/half_width = 4.0
+
+[sub_resource type="PlaneMesh" id="ground"]
+size = Vector2(600, 600)
+material = SubResource("ground_material")
+
+[sub_resource type="ProceduralSkyMaterial" id="sky_material"]
+sky_top_color = Color(0.3, 0.55, 0.9, 1)
+sky_horizon_color = Color(0.8, 0.9, 0.98, 1)
+sky_curve = 0.1
+ground_bottom_color = Color(0.12, 0.16, 0.12, 1)
+ground_horizon_color = Color(0.45, 0.5, 0.45, 1)
+sun_angle_max = 8.0
+
+[sub_resource type="Sky" id="sky"]
+sky_material = SubResource("sky_material")
+
+[sub_resource type="Environment" id="environment"]
+background_mode = 2
+sky = SubResource("sky")
+ambient_light_source = 2
+ambient_light_color = Color(0.93, 0.96, 1, 1)
+ambient_light_energy = 0.55
+reflected_light_source = 2
+ssao_enabled = true
+ssao_radius = 0.12
+ssao_intensity = 3.0
+
+[node name="TestTrack" type="Node3D"]
+
+[node name="Ground" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.005, 0)
+mesh = SubResource("ground")
+
+[node name="Circuit" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.005, 0)
+script = ExtResource("circuit")
+road_material = SubResource("road_material")
+pit_material = SubResource("pit_material")
+is_backdrop = true
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.8, 0.35, -0.49, 0, 0.81, 0.58, 0.6, -0.47, 0.65, 0, 20, 0)
+light_specular = 0.1
+shadow_enabled = true
+directional_shadow_mode = 0
+directional_shadow_max_distance = 40.0
+
+[node name="Environment" type="WorldEnvironment" parent="."]
+environment = SubResource("environment")

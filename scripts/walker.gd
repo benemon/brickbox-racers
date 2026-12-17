@@ -4,6 +4,9 @@ extends Figure
 ## hip, arms from the shoulder, and a head that turns.
 
 const SPEED := 0.8
+const SIZE := Vector3(0.7, 1.3, 0.48)
+## How fast a figure goes up when it is knocked over, in metres a second.
+const LIFT := 2.0
 const TURN_RATE := 5.0
 ## How far each leg swings, either way.
 const STRIDE := 0.5
@@ -98,3 +101,33 @@ func _pose(is_walking: bool, delta: float) -> void:
 	for arm: Array in [["Right arm", right], ["Left arm", left]]:
 		var basis_now := _joints[arm[0]].basis.get_rotation_quaternion()
 		_joints[arm[0]].basis = Basis(basis_now.slerp(_arm_at(arm[0], arm[1]), 0.25))
+
+
+## Knocks this figure over, and takes it off the list, when a car or a brick hits it.
+func fall_when_hit(walkers: Array[Walker]) -> void:
+	var touch := Area3D.new()
+	touch.add_child(_shape())
+	touch.body_entered.connect(func(body: Node3D) -> void:
+		if body is RigidBody3D and self in walkers:
+			walkers.erase(self)
+			_knock.call_deferred(body.linear_velocity))
+	add_child(touch)
+
+
+func _knock(speed: Vector3) -> void:
+	var body := RigidBody3D.new()
+	body.mass = LdrLoader.catalogue()[DriverDesign.player].mass_g * LdrLoader.KG_PER_GRAM
+	body.transform = transform
+	body.add_child(_shape())
+	add_sibling(body)
+	reparent(body)
+	body.linear_velocity = speed + Vector3.UP * LIFT
+	body.angular_velocity = Vector3(randf_range(-5, 5), randf_range(-5, 5), randf_range(-5, 5))
+
+
+func _shape() -> CollisionShape3D:
+	var shape := CollisionShape3D.new()
+	shape.shape = BoxShape3D.new()
+	shape.shape.size = SIZE
+	shape.position.y = SIZE.y / 2.0
+	return shape

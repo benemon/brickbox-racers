@@ -1,16 +1,12 @@
 class_name PauseMenu
 extends CanvasLayer
-## The menu on Esc. The game stops while it is open.
-
-signal rebuild
-
-const KEYS := "W, S or triggers: accelerate, brake\nA, D or left stick: steer\nDrag: look\nScroll: up, down\nPinch, Shift-scroll: zoom"
+## The menu on Esc. Whatever it is in stops while it is open.
 
 var _resume: Button
-var _rebuild: Button
 
 
-func _init() -> void:
+## Each button is a caption, a colour and what it does once the menu has closed.
+func _init(buttons: Array[Array], keys := "") -> void:
 	layer = 3
 	visible = false
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -26,38 +22,34 @@ func _init() -> void:
 	middle.add_child(column)
 	_resume = BrickButton.new("Resume", "2", _show.bind(false))
 	column.add_child(_resume)
-	_rebuild = BrickButton.new("Rebuild", "14", func() -> void:
-		_show(false)
-		rebuild.emit())
-	column.add_child(_rebuild)
-	column.add_child(BrickButton.new("Restart", "1", func() -> void: get_tree().reload_current_scene()))
-	column.add_child(BrickButton.new("Garage", "4", func() -> void:
-		get_tree().change_scene_to_file("res://scenes/garage.tscn")))
-	var keys := Label.new()
-	keys.text = KEYS
-	keys.add_theme_font_size_override("font_size", 26)
-	column.add_child(keys)
+	for button in buttons:
+		column.add_child(BrickButton.new(button[0], button[1], func() -> void:
+			_show(false)
+			button[2].call()))
+	if not keys.is_empty():
+		var label := Label.new()
+		label.text = keys
+		label.add_theme_font_size_override("font_size", 26)
+		column.add_child(label)
 
 
-func _unhandled_input(event: InputEvent) -> void:
+## Comes before whatever has the keyboard, so that Esc works while typing a name.
+func _input(event: InputEvent) -> void:
 	if event.is_action_pressed("menu"):
 		_show(not visible)
 	elif visible and event.is_action_pressed("ui_cancel"):
 		_show(false)
+	else:
+		return
+	get_viewport().set_input_as_handled()
 
 
 func _exit_tree() -> void:
 	get_tree().paused = false
 
 
-## For when the rules do not allow it.
-func leave_out_rebuild() -> void:
-	_rebuild.visible = false
-
-
-## There is nothing to rebuild once the race is over.
-func allow_rebuild(allowed: bool) -> void:
-	_rebuild.disabled = not allowed
+func disable(caption: String) -> void:
+	(find_child(caption, true, false) as Button).disabled = true
 
 
 func _show(is_open: bool) -> void:

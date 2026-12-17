@@ -19,6 +19,7 @@ static func play_on(tree: SceneTree) -> void:
 		(player.stream as AudioStreamMP3).loop = true
 		player.volume_db = VOLUME
 		player.autoplay = true
+		player.process_mode = Node.PROCESS_MODE_ALWAYS
 		# The root is busy while a scene starts.
 		tree.root.add_child.call_deferred(player)
 	elif not player.playing:

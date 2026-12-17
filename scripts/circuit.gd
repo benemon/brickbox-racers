@@ -14,20 +14,38 @@ const KERB_STEP := 0.05
 const KERB_RADIUS := 40.0
 ## How far kerbs stand out of the road.
 const KERB_HEIGHT := 0.03
+## Where the pit lane's metres count from. The road shader draws the most metres lowest, so
+## that it goes under the road.
+const PIT_START := 1000.0
 
 @export var road_material: Material
 @export var water_material: Material
+@export var pit_material: Material
+## Whether this is the test track as seen from the garage, with rivals lapping it and
+## nothing to hit.
+@export var is_backdrop := false
+
+
+func _enter_tree() -> void:
+	if is_backdrop:
+		Track.use(Track.TEST)
 
 
 func _ready() -> void:
-	_draw_road()
+	_draw_road(Track.line, Track.HALF_WIDTH, 0.0, road_material)
+	if Track.pit:
+		_draw_road(Track.pit, Track.PIT_HALF_WIDTH, PIT_START, pit_material)
 	if not Track.water.is_empty():
 		_draw_water()
 	if LDrawLibrary.is_installed():
 		_draw_kerbs()
+		if is_backdrop:
+			add_scenery(null)
+			for i in Racer.GRID.size():
+				add_child(Lapper.new(i))
 
 
-## Sets out the scenery, and has it break when it is hit.
+## Sets out the scenery, and has it break when it is hit if there is a demolition.
 func add_scenery(demolition: Demolition) -> void:
 	if not Track.bystanders.is_empty():
 		add_child(Bystanders.new(Track.bystanders))
@@ -42,7 +60,12 @@ func add_scenery(demolition: Demolition) -> void:
 				bricks.transform = place * bricks.transform
 				add_child(bricks)
 				bricks.sleeping = true
-				demolition.watch(bricks)
+				if demolition:
+					demolition.watch(bricks)
+				else:
+					bricks.freeze = true
+					bricks.collision_layer = 0
+					bricks.collision_mask = 0
 
 
 ## Where one of a row of scenery goes. It faces the road, or along it if it is in
@@ -53,21 +76,22 @@ static func placement(item: Dictionary, i: int) -> Transform3D:
 	return Track.at(item.at + i * item.get("every", 0.0), left) * Transform3D(Basis(Vector3.UP, turn), Vector3.ZERO)
 
 
-func _draw_road() -> void:
+func _draw_road(curve: Curve2D, half_width: float, start: float, material: Material) -> void:
 	var strip := SurfaceTool.new()
 	strip.begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 	strip.set_normal(Vector3.UP)
-	var steps := ceili(Track.length())
+	var length := curve.get_baked_length()
+	var steps := ceili(length)
 	for i in steps + 1:
-		var along := Track.length() * i / steps
-		for left: float in [-Track.HALF_WIDTH, Track.HALF_WIDTH]:
-			var edge := Track.at(along, left).origin
-			strip.set_uv(Vector2(left, along))
-			strip.set_color(Color.BLACK if _is_crossing(edge) else Color.WHITE)
+		var along := length * i / steps
+		for left: float in [-half_width, half_width]:
+			var edge := Track.on(curve, along, left).origin
+			strip.set_uv(Vector2(left, start + along))
+			strip.set_color(Color.BLACK if _is_crossing(edge) or (curve == Track.line and Track.is_pit(edge)) else Color.WHITE)
 			strip.add_vertex(edge)
 	var road := MeshInstance3D.new()
 	road.mesh = strip.commit()
-	road.material_override = road_material
+	road.material_override = material
 	add_child(road)
 
 

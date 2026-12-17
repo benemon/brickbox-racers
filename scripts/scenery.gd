@@ -21,3 +21,18 @@ func _ready() -> void:
 		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		PartVisual.paint(visual, LdrLoader.colour(fields[1]))
 		add_child(visual)
+
+
+## Puts a box that never moves round everything that stands above a figure's ankle.
+func make_solid() -> void:
+	var body := StaticBody3D.new()
+	for visual: MeshInstance3D in get_children():
+		var box := visual.transform * visual.mesh.get_aabb()
+		if box.end.y < Crowd.ANKLE:
+			continue
+		var collision := CollisionShape3D.new()
+		collision.shape = BoxShape3D.new()
+		collision.shape.size = box.size
+		collision.position = box.get_center()
+		body.add_child(collision)
+	add_sibling(body)
