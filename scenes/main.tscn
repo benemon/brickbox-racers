@@ -31,7 +31,9 @@ void fragment() {
 [sub_resource type="Shader" id="road_shader"]
 code = "shader_type spatial;
 // UV is metres to the left of the middle, then metres past the start line.
-void vertex() { VERTEX.y += 0.01; }
+// COLOR is black where there is no edge line, as the road crosses itself.
+// The road climbs a hair's breadth, so that one stretch lies clear of the other there.
+void vertex() { VERTEX.y += 0.01 + UV.y * 0.00001; }
 void fragment() {
 	float near = 1.0 - smoothstep(12.0, 35.0, length(VERTEX));
 	vec2 seam = abs(fract(UV) - 0.5);
@@ -39,7 +41,7 @@ void fragment() {
 	if (UV.y < 1.0) {
 		vec2 square = floor(UV / 0.5);
 		base = vec3(mod(square.x + square.y, 2.0) * 0.85 + 0.02);
-	} else if (abs(UV.x) > 7.05 && abs(UV.x) < 7.2) {
+	} else if (abs(UV.x) > 7.05 && abs(UV.x) < 7.2 && COLOR.r > 0.5) {
 		base = vec3(0.8);
 	}
 	ALBEDO = base;

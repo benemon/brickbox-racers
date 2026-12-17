@@ -34,7 +34,15 @@ func _init(patch: Dictionary) -> void:
 
 
 func _process(delta: float) -> void:
+	# The camera follows the player.
+	var camera := get_viewport().get_camera_3d()
 	for walker in walkers:
+		if camera and walker.route.is_empty() \
+				and walker.global_position.distance_to(camera.global_position) < Spectator.CHEERING:
+			var to := to_local(camera.global_position) - walker.position
+			walker.facing = atan2(to.x, to.z)
+			walker.job = Walker.Job.WAVE
+			walker.seconds_left = 1.0
 		if walker.route.is_empty() and walker.seconds_left <= 0.0:
 			_wait(walker)
 			var to := Vector2.from_angle(randf() * TAU) * _radius * sqrt(randf())

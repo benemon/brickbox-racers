@@ -2,10 +2,10 @@ class_name PartVisual
 extends MeshInstance3D
 ## Draws one part: its LDraw model, or a plain box if there isn't one.
 
-## Draws edges just in front of the faces they lie on, and fades them out far away.
+## A faint shadow along each edge, as where two bricks meet. Drawn just in front of the
+## faces it lies on, and faded out far away.
 const EDGE_SHADER := "shader_type spatial;
 render_mode unshaded, shadows_disabled;
-uniform vec4 colour : source_color;
 varying float fade;
 void vertex() {
 	vec4 seen = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
@@ -14,13 +14,13 @@ void vertex() {
 	POSITION = PROJECTION_MATRIX * seen;
 }
 void fragment() {
-	ALBEDO = colour.rgb;
-	ALPHA = colour.a * fade;
+	ALBEDO = vec3(0.0);
+	ALPHA = 0.12 * fade;
 }"
 
 const EDGE_RANGE := 14.0
 
-static var _edge_materials: Dictionary[Color, ShaderMaterial] = {}
+static var _edge_material: ShaderMaterial
 static var _materials: Dictionary[String, StandardMaterial3D] = {}
 
 
@@ -44,11 +44,11 @@ static func paint(visual: MeshInstance3D, colour: Color, is_rubber := false) -> 
 		var code: String = (visual.mesh as ArrayMesh).surface_get_name(i)
 		visual.set_surface_override_material(i,
 				material(colour if code == LDrawLibrary.PART_COLOUR else LdrLoader.colour(code), is_rubber))
-	_draw_edges(visual, colour)
+	_draw_edges(visual)
 
 
 ## Edges are only worth drawing close up, and never in shadows.
-static func _draw_edges(visual: MeshInstance3D, colour: Color) -> void:
+static func _draw_edges(visual: MeshInstance3D) -> void:
 	if visual.has_node(LDrawLibrary.EDGES):
 		visual.get_node(LDrawLibrary.EDGES).free()
 	if not visual.mesh.has_meta(LDrawLibrary.EDGES):
@@ -56,20 +56,14 @@ static func _draw_edges(visual: MeshInstance3D, colour: Color) -> void:
 	var edges := MeshInstance3D.new()
 	edges.name = LDrawLibrary.EDGES
 	edges.mesh = visual.mesh.get_meta(LDrawLibrary.EDGES)
-	edges.material_override = _edge_material(colour)
+	if _edge_material == null:
+		_edge_material = ShaderMaterial.new()
+		_edge_material.shader = Shader.new()
+		_edge_material.shader.code = EDGE_SHADER
+	edges.material_override = _edge_material
 	edges.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	edges.visibility_range_end = EDGE_RANGE
 	visual.add_child(edges)
-
-
-static func _edge_material(colour: Color) -> ShaderMaterial:
-	if not _edge_materials.has(colour):
-		var made := ShaderMaterial.new()
-		made.shader = Shader.new()
-		made.shader.code = EDGE_SHADER
-		made.set_shader_parameter("colour", Color(colour.darkened(0.5), 0.6))
-		_edge_materials[colour] = made
-	return _edge_materials[colour]
 
 
 static func material(colour: Color, is_rubber := false) -> StandardMaterial3D:

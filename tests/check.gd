@@ -32,6 +32,7 @@ func _run() -> void:
 		await _check_circuits()
 		await _check_buildings()
 		await _check_bystanders()
+		await _check_spectators()
 		await _check_breaking()
 	_check_models()
 	_check_laps()
@@ -504,6 +505,15 @@ func _check_circuits() -> void:
 		scene.add_child(_ground())
 		var road: PackedVector3Array = scene.get_child(0).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 		_check("the road of %s faces up" % circuit, (road[2] - road[0]).cross(road[1] - road[0]).y > 0.0)
+		var kerbs := Circuit.kerb_spots()
+		var overlaps := 0
+		for i in kerbs.size():
+			for j in i:
+				overlaps += int(_tiles_overlap(kerbs[i], kerbs[j]))
+		_check("no kerb tiles of %s overlap (%d of %d)" % [circuit, overlaps, kerbs.size()],
+				overlaps == 0 and kerbs.size() > 100)
+		_check("no kerb tiles of %s cross the road" % circuit, kerbs.all(func(spot: Transform3D) -> bool:
+				return Track.from_middle(spot.origin) > Track.HALF_WIDTH - Circuit.KERB_WIDTH))
 		var on_road := []
 		var stood := {}
 		for bricks in scene.get_children():
@@ -523,6 +533,53 @@ func _check_circuits() -> void:
 		scene.free()
 		demolition.free()
 	Track.use(Track.names()[0])
+
+
+## Whether any of a grid of points on one kerb tile lies on another.
+func _tiles_overlap(a: Transform3D, b: Transform3D) -> bool:
+	if a.origin.distance_to(b.origin) > 1.2:
+		return false
+	for x in range(-4, 5):
+		for z in range(-8, 9):
+			var at := b.affine_inverse() * (a * Vector3(x * 0.06, 0, z * 0.06))
+			if absf(at.x) < 0.24 and absf(at.z) < 0.49:
+				return true
+	return false
+
+
+func _check_spectators() -> void:
+	var stand := Bricks.new(Structure.new(LdrLoader.read(Circuit.FOLDER + "grandstand.ldr").parts))
+	stand.freeze = true
+	var camera := Camera3D.new()
+	root.add_child(camera)
+	root.add_child(stand)
+	camera.make_current()
+	var crowd := stand.get_children().filter(func(node: Node) -> bool: return node is Spectator)
+	_check("a stand has eleven seated figures", crowd.size() == 11)
+	stand.sleeping = true
+	camera.position = Vector3(200, 1, 0)
+	_check("the crowd sits still when nobody is near", await _count_movers(crowd) == 0)
+	camera.position = Vector3(6, 1, 8)
+	_check("the crowd moves as the player comes past", await _count_movers(crowd) == crowd.size())
+	_check("heads turn to the player", crowd.all(func(figure: Spectator) -> bool:
+			return figure._joints["Head"].rotation.y > 0.3))
+	stand.sleeping = false
+	_check("the crowd keeps still while it is thrown about", await _count_movers(crowd) == 0)
+	stand.free()
+	camera.free()
+
+
+## How many figures move an arm in eight seconds.
+func _count_movers(crowd: Array) -> int:
+	var movers := {}
+	var before := crowd.map(func(figure: Spectator) -> Basis: return figure._joints["Right arm"].basis)
+	for step in 80:
+		for i in crowd.size():
+			crowd[i]._process(0.1)
+			if not crowd[i]._joints["Right arm"].basis.is_equal_approx(before[i]):
+				movers[i] = true
+	await process_frame
+	return movers.size()
 
 
 func _check_bystanders() -> void:
@@ -553,6 +610,15 @@ func _check_bystanders() -> void:
 					closest = minf(closest, walker.floor_point().distance_to(other.floor_point()))
 	_check("in ten minutes they walk about (%.0f m) but never on the track" % walked, walked > 20.0 and on_track == 0)
 	_check("they keep out of each other (%.2f m)" % closest, closest > Crowd.RADIUS)
+	var camera := Camera3D.new()
+	root.add_child(camera)
+	camera.make_current()
+	camera.global_position = group.global_position + Vector3(8, 2, 0)
+	for i in 200:
+		group._process(0.05)
+	_check("they wave as the player comes past", group.walkers.all(func(walker: Walker) -> bool:
+			return walker.route.is_empty() and walker.job == Walker.Job.WAVE))
+	camera.free()
 	var hit := group.walkers[0]
 	var ball := RigidBody3D.new()
 	var shape := CollisionShape3D.new()

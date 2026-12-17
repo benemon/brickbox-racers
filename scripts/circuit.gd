@@ -5,7 +5,11 @@ extends Node3D
 const FOLDER := "res://scenery/"
 const KERB_TILE := "87079"
 const KERB_COLOURS: Array[String] = ["4", "15"]
+## The size of a tile, in metres.
 const KERB_LENGTH := 1.0
+const KERB_WIDTH := 0.5
+## How finely to look for the next tile's place, in metres along the middle.
+const KERB_STEP := 0.05
 ## Bends tighter than this have kerbs, in metres.
 const KERB_RADIUS := 40.0
 ## How far kerbs stand out of the road.
@@ -57,8 +61,10 @@ func _draw_road() -> void:
 	for i in steps + 1:
 		var along := Track.length() * i / steps
 		for left: float in [-Track.HALF_WIDTH, Track.HALF_WIDTH]:
+			var edge := Track.at(along, left).origin
 			strip.set_uv(Vector2(left, along))
-			strip.add_vertex(Track.at(along, left).origin)
+			strip.set_color(Color.BLACK if _is_crossing(edge) else Color.WHITE)
+			strip.add_vertex(edge)
 	var road := MeshInstance3D.new()
 	road.mesh = strip.commit()
 	road.material_override = road_material
@@ -77,18 +83,51 @@ func _draw_water() -> void:
 	add_child(sea)
 
 
+## Where kerb tiles go, on both sides of the road. The inside of a bend is shorter than
+## its middle, so each tile is fitted against the last: where two overlap, they flicker.
+static func kerb_spots() -> Array[Transform3D]:
+	var spots: Array[Transform3D] = []
+	for left: float in [Track.HALF_WIDTH, -Track.HALF_WIDTH]:
+		for i in int(Track.length() / KERB_STEP):
+			var along := i * KERB_STEP
+			var turn := Track.at(along - 1.0).basis.z.angle_to(Track.at(along + 1.0).basis.z)
+			if turn < 2.0 / KERB_RADIUS:
+				continue
+			var spot := Track.at(along, left)
+			if not spots.is_empty() and _overlap(spots[-1], spot):
+				continue
+			if not _is_crossing(spot.origin) \
+					and not spots.any(func(other: Transform3D) -> bool: return _overlap(other, spot)):
+				spots.append(spot)
+	return spots
+
+
+## Whether a point on the road's edge is on another stretch of the road.
+static func _is_crossing(edge: Vector3) -> bool:
+	return Track.from_middle(edge) < Track.HALF_WIDTH - KERB_WIDTH / 2.0
+
+
+static func _overlap(a: Transform3D, b: Transform3D) -> bool:
+	if a.origin.distance_to(b.origin) > KERB_LENGTH * 2.0:
+		return false
+	return not Geometry2D.intersect_polygons(_outline(a), _outline(b)).is_empty()
+
+
+static func _outline(spot: Transform3D) -> PackedVector2Array:
+	var corners := PackedVector2Array()
+	for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+		var at := spot * Vector3(corner.x * KERB_WIDTH / 2.0, 0, corner.y * KERB_LENGTH / 2.0)
+		corners.append(Vector2(at.x, at.z))
+	return corners
+
+
 func _draw_kerbs() -> void:
 	var tile := LDrawLibrary.mesh(KERB_TILE)
 	var sunk := KERB_HEIGHT - tile.get_aabb().end.y
 	var places: Array[Array] = [[], []]
-	for i in int(Track.length() / KERB_LENGTH):
-		var along := i * KERB_LENGTH
-		var turn := Track.at(along - 1.0).basis.z.angle_to(Track.at(along + 1.0).basis.z)
-		if turn < 2.0 / KERB_RADIUS:
-			continue
-		for left: float in [Track.HALF_WIDTH, -Track.HALF_WIDTH]:
-			places[i % 2].append(Track.at(along, left)
-					* Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3.UP * sunk))
+	var spots := kerb_spots()
+	for i in spots.size():
+		places[i % 2].append(spots[i] * Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3.UP * sunk))
 	for colour in KERB_COLOURS.size():
 		var tiles := MultiMesh.new()
 		tiles.transform_format = MultiMesh.TRANSFORM_3D

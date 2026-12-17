@@ -68,8 +68,12 @@ static func at(along: float, left := 0.0) -> Transform3D:
 
 
 static func is_tarmac(where: Vector3) -> bool:
+	return from_middle(where) <= HALF_WIDTH
+
+
+static func from_middle(where: Vector3) -> float:
 	var point := Vector2(where.x, where.z)
-	return line.get_closest_point(point).distance_to(point) <= HALF_WIDTH
+	return line.get_closest_point(point).distance_to(point)
 
 
 ## Which sector a point is in, counted from the start line in the racing direction.

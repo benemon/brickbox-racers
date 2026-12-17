@@ -27,7 +27,9 @@ func _init(its_structure: Structure) -> void:
 	centre = data.centre_of_gravity
 	position = centre
 	for part in structure.parts:
-		var visual := PartVisual.new(part)
+		# A figure on its own has been knocked off, and lies still.
+		var is_seated: bool = part.spec.role == "driver" and structure.parts.size() > 1
+		var visual: Node3D = Spectator.new(part) if is_seated else PartVisual.new(part)
 		visual.position -= centre
 		add_child(visual)
 		shape_parts.append_array(add_shapes(self, part, centre))
