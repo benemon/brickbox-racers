@@ -31,6 +31,8 @@ var structure: Structure
 var shape_parts: Array[CarData.Part] = []
 ## Holds the pieces that have come off. Not a Node3D, so they do not move with the car.
 var lost := Node.new()
+## Whether putting the car back leaves it as it is, rather than whole.
+var keeps_damage := false
 ## The car as it was built in the garage.
 var _whole: CarData
 var _whole_structure: Structure
@@ -170,9 +172,9 @@ func _recover_if_tipped(delta: float) -> void:
 		place(global_position, global_basis.z)
 
 
-## Stands the car still, whole and upright on the ground at a position, facing a heading.
+## Stands the car still and upright on the ground at a position, facing a heading.
 func place(where: Vector3, heading: Vector3) -> void:
-	if data != _whole:
+	if data != _whole and not keeps_damage:
 		build(_whole, _whole_structure)
 		for piece in lost.get_children():
 			piece.queue_free()

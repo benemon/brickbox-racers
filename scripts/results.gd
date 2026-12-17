@@ -1,17 +1,18 @@
 class_name Results
 extends CanvasLayer
-## The order the cars finished in, and what to do next.
+## How it ended, and what to do next. A race lists the order the cars finished in.
 
 signal podium
 
 const FONT_SIZE := 26
 
 var _race: Race
-var _rows := GridContainer.new()
+var _rows: GridContainer
 var _podium: Button
 
 
-func _init(race: Race) -> void:
+## "race" is null after a time trial.
+func _init(title: String, race: Race) -> void:
 	_race = race
 	layer = 2
 	var panel := PanelContainer.new()
@@ -27,6 +28,21 @@ func _init(race: Race) -> void:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 14)
 	panel.add_child(column)
+	if not title.is_empty():
+		var heading := Label.new()
+		heading.text = title
+		heading.add_theme_font_size_override("font_size", MenuButtons.FONT_SIZE)
+		column.add_child(heading)
+	if race:
+		_add_rows(column)
+		_podium = MenuButtons.make("Podium", podium.emit)
+		column.add_child(_podium)
+	column.add_child(MenuButtons.make("Race again" if race else "Restart", func() -> void: MenuButtons.restart(self)))
+	column.add_child(MenuButtons.make("Garage", func() -> void: MenuButtons.to_garage(self)))
+
+
+func _add_rows(column: VBoxContainer) -> void:
+	_rows = GridContainer.new()
 	_rows.columns = 4
 	_rows.add_theme_constant_override("h_separation", 28)
 	for i in _race.racers.size() * _rows.columns:
@@ -37,17 +53,17 @@ func _init(race: Race) -> void:
 		if i % _rows.columns == 3:
 			cell.custom_minimum_size.x = 150
 	column.add_child(_rows)
-	_podium = MenuButtons.make("Podium", podium.emit)
-	column.add_child(_podium)
-	column.add_child(MenuButtons.make("Race again", func() -> void: MenuButtons.restart(self)))
-	column.add_child(MenuButtons.make("Garage", func() -> void: MenuButtons.to_garage(self)))
 
 
 func _process(_delta: float) -> void:
+	if _race == null:
+		return
 	var order := _race.order()
 	for i in order.size():
 		var racer := order[i]
-		var time := Main.time_text(_race.times[racer]) if _race.times.has(racer) else "still racing"
+		var time := "out" if _race.outs.has(racer) else "still racing"
+		if _race.times.has(racer):
+			time = Main.time_text(_race.times[racer])
 		var row := [str(i + 1), racer.driver_name(), racer.data.name, time]
 		for column in row.size():
 			var cell: Label = _rows.get_child(i * row.size() + column)

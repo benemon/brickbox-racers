@@ -45,6 +45,11 @@ func _exit_tree() -> void:
 	get_tree().paused = false
 
 
+## For when the rules do not allow it.
+func leave_out_rebuild() -> void:
+	_rebuild.visible = false
+
+
 ## There is nothing to rebuild once the race is over.
 func allow_rebuild(allowed: bool) -> void:
 	_rebuild.disabled = not allowed

@@ -47,7 +47,8 @@ name. After 5 seconds off the track, the car is put back where it left.
 Cars and scenery are bricks held together by their studs, so a hard enough hit breaks
 them. Speed, weight, where the hit lands and how many studs hold each part all count.
 A car that loses its driver, all its wheels or all its power is rebuilt on the track
-after 3 seconds. Smashed scenery stays smashed until the race restarts. The saved car
+after 3 seconds, or is out if the rules are Mean. Under those, damage lasts until the
+race restarts, and a rival that cannot move for 10 seconds is out too. Smashed scenery stays smashed until the race restarts. The saved car
 never changes. `STUD_HOLD` in `scripts/structure.gd` sets how strong a stud is.
 
 Cars are LDraw `.ldr` files, saved on a Mac in

@@ -3,14 +3,20 @@ extends Node
 ## A race, from the countdown to the last car home.
 
 const SECONDS_TO_GO := 3.0
+## A rival that has not moved for this long is out, if wrecks are.
+const SECONDS_STOPPED := 10.0
 
 ## The player's car is first.
 var racers: Array[Racer] = []
 var laps := 3
+## Whether a wrecked car is out of the race.
+var is_mean := false
 ## Seconds since the start. Less than nothing while counting down.
 var clock := -SECONDS_TO_GO
 ## The time of each car that has finished, in order.
 var times: Dictionary[Racer, float] = {}
+## When each car went out, in order.
+var outs: Dictionary[Racer, float] = {}
 
 
 func _physics_process(delta: float) -> void:
@@ -20,20 +26,30 @@ func _physics_process(delta: float) -> void:
 		for racer in racers:
 			racer.driven_by = Racer.Hands.ITSELF
 		racers[0].driven_by = Racer.Hands.PLAYER
-	for racer in order():
-		if not times.has(racer) and racer.along >= laps * Track.length():
+	for racer in _still_racing():
+		if racer.along >= laps * Track.length():
 			times[racer] = clock
 			racer.driven_by = Racer.Hands.ITSELF
+		elif is_mean and (racer.is_wrecked() or racer.stopped_for >= SECONDS_STOPPED):
+			outs[racer] = clock
+			racer.driven_by = Racer.Hands.NOBODY
 
 
-## Every car, the leader first.
+## Every car, the leader first. Those that are out come last, the first to go at the end.
 func order() -> Array[Racer]:
-	var result := times.keys()
-	var others := racers.filter(func(racer: Racer) -> bool: return not times.has(racer))
-	others.sort_custom(func(a: Racer, b: Racer) -> bool: return a.along > b.along)
-	return Array(result + others, TYPE_OBJECT, "VehicleBody3D", Racer)
+	var result := times.keys() + _still_racing()
+	var gone := outs.keys()
+	gone.reverse()
+	return Array(result + gone, TYPE_OBJECT, "VehicleBody3D", Racer)
 
 
 ## Whether everyone who will stand on the podium is home.
 func is_podium_full() -> bool:
-	return times.size() >= mini(Podium.PLACES.size(), racers.size())
+	return not times.is_empty() and times.size() >= mini(Podium.PLACES.size(), racers.size() - outs.size())
+
+
+## The cars on the track that have not finished, the leader first.
+func _still_racing() -> Array[Racer]:
+	var result := racers.filter(func(racer: Racer) -> bool: return not times.has(racer) and not outs.has(racer))
+	result.sort_custom(func(a: Racer, b: Racer) -> bool: return a.along > b.along)
+	return result

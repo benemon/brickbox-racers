@@ -33,6 +33,8 @@ var lane := 0.0
 var pace := 0.9
 ## How far it has driven since the start line, in metres.
 var along := 0.0
+## How long it has not moved, in seconds.
+var stopped_for := 0.0
 var _stuck_for := 0.0
 
 
@@ -41,6 +43,9 @@ func _physics_process(delta: float) -> void:
 	if driven_by != Hands.ITSELF:
 		return
 	_follow_track()
+	stopped_for = stopped_for + delta if absf(forward_speed()) < 1.0 else 0.0
+	if keeps_damage and is_wrecked():
+		return
 	var is_stuck := is_wrecked() or absf(forward_speed()) < 1.0 or not Track.is_tarmac(global_position)
 	_stuck_for = _stuck_for + delta if is_stuck else 0.0
 	if _stuck_for >= SECONDS_STUCK:
@@ -83,7 +88,7 @@ func _enter_tree() -> void:
 	add_to_group(Figure.WATCHED)
 
 
-## Goes back on the track, whole, at the next place with no car on it.
+## Goes back on the track at the next place with no car on it.
 func _rejoin() -> void:
 	var is_taken := func(other: Car) -> bool:
 		return other != self and other.global_position.distance_to(Track.at(along, lane).origin) < ROOM.y * 2.0

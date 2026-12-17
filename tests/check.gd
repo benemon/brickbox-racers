@@ -41,6 +41,7 @@ func _run() -> void:
 	await _check_race()
 	await _check_return_to_track()
 	await _check_test_drive()
+	await _check_mean()
 
 	_check_clipping()
 	await _check_garage()
@@ -528,10 +529,14 @@ func _check_race() -> void:
 	root.add_child(world)
 	race = world.race
 	await _wait(Race.SECONDS_TO_GO + 1.0)
+	_take_off(race.racers[1], "driver")
+	await _wait(Racer.SECONDS_STUCK + 1.0)
+	_check("a wrecked rival is rebuilt under Normal rules", race.outs.is_empty() and not race.racers[1].is_wrecked())
 	for i in 4:
 		race.racers[i].along = [5.0, 30.0, 20.0, 10.0][i]
 	_check("the car that is furthest round leads", race.order().map(func(racer: Racer) -> int:
 			return race.racers.find(racer)) == [1, 2, 3, 0])
+	race.racers[0].driven_by = Racer.Hands.NOBODY  # So that it stays put.
 	race.racers[0].along = Track.length() + 1.0
 	await _wait(0.2)
 	world._results.podium.emit()
@@ -857,6 +862,92 @@ func _check_breaking() -> void:
 			fast.x > quick.x and fast.y > quick.y and quick.y > 0)
 
 
+## Under Mean rules a wreck is out, and damage stays.
+func _check_mean() -> void:
+	if not LDrawLibrary.is_installed():
+		return
+	Garage.car_path = "res://cars/low_light.ldr"
+	Main.is_mean = true
+	Main.mode = Main.Mode.RACE
+	Main.race_laps = 1
+	var world: Main = load("res://scenes/main.tscn").instantiate()
+	root.add_child(world)
+	var race := world.race
+	_check("Mean leaves Rebuild out of the menu", not _menu_button(world._menu, "Rebuild").visible)
+	await _wait(Race.SECONDS_TO_GO + 2.0)
+	var rival := race.racers[1]
+	_take_off(rival, "driver")
+	await _wait(0.2)
+	_check("a wrecked rival is out", race.outs.keys() == [rival] and race.order()[3] == rival)
+	var car := world.car
+	_take_off(car, "wheel", 1)
+	var parts := car.data.parts.size()
+	car.place(Track.at(30.0, 16.0).origin, Vector3.RIGHT)
+	await _wait(Main.SECONDS_OFF_TRACK + 0.5)
+	_check("losing a wheel is not the end", not race.outs.has(car) and world._results == null)
+	_check("going back to the track mends nothing", Track.is_tarmac(car.global_position)
+			and car.data.parts.size() == parts and car.data.wheels.size() == 3)
+	_take_off(car, "driver")
+	await _wait(0.2)
+	_check("a wreck ends the player's race", race.outs.has(car) and world._results != null
+			and race.order().slice(2) == [car, rival])
+	await _wait(Main.SECONDS_TO_PODIUM + 0.2)
+	_check("the camera goes on with the leader", world._camera.target == race.order()[0] and world._camera.target != car)
+	_check("a wreck stays wrecked", car.is_wrecked())
+	var seconds := 0.0
+	while race.times.size() < 2 and seconds < 120.0:
+		await physics_frame
+		seconds += 1.0 / 60.0
+	await _wait(0.2)
+	_check("the others race on to a podium of two", race.times.size() == 2 and world._podium != null
+			and world._podium._walkers.size() == 2)
+	world.free()
+
+	world = load("res://scenes/main.tscn").instantiate()
+	root.add_child(world)
+	race = world.race
+	await _wait(Race.SECONDS_TO_GO + 0.5)
+	race.racers[3].linear_velocity = Vector3.ZERO
+	race.racers[3].freeze = true  # The last on the grid, so nobody runs into it.
+	await _wait(Race.SECONDS_STOPPED + 1.0)
+	_check("a rival that cannot move is out", race.outs.keys() == [race.racers[3]]
+			and not race.racers[3].is_wrecked())
+	world.free()
+
+	Main.mode = Main.Mode.TIME_TRIAL
+	world = load("res://scenes/main.tscn").instantiate()
+	root.add_child(world)
+	await _wait(0.5)
+	_take_off(world.car, "driver")
+	await _wait(0.2)
+	_check("a wreck ends a time trial", world._results != null and world.car.driven_by == Racer.Hands.NOBODY)
+	world.free()
+	Main.mode = Main.Mode.TEST_DRIVE
+	world = load("res://scenes/main.tscn").instantiate()
+	root.add_child(world)
+	await _wait(0.5)
+	_take_off(world.car, "driver")
+	await _wait(Main.SECONDS_WRECKED + 0.5)
+	_check("a test drive still rebuilds the car", not world.car.is_wrecked() and world._results == null
+			and _menu_button(world._menu, "Rebuild").visible)
+	world.free()
+	Main.is_mean = false
+	Main.race_laps = 3
+	Main.mode = Main.Mode.TIME_TRIAL
+	await process_frame
+
+
+## Takes some parts with a role off a car, or all of them.
+func _take_off(car: Car, role: String, count := 100) -> void:
+	var left: Array[CarData.Part] = []
+	for part in car.data.parts:
+		if part.spec.role == role and count > 0:
+			count -= 1
+		else:
+			left.append(part)
+	car.build(LdrLoader.make_car(car.data.name, left), Structure.new(left))
+
+
 func _check_test_drive() -> void:
 	Garage.car_path = "res://cars/low_light.ldr"
 	Main.mode = Main.Mode.TEST_DRIVE
@@ -1040,6 +1131,11 @@ func _check_garage() -> void:
 	rivals.index_pressed.emit(1)
 	_check("garage sets how many rivals race", Racer.count == 2 and rivals.item_count == Racer.GRID.size())
 	rivals.index_pressed.emit(2)
+	var rules := garage.find_children("*", "MenuButton", true, false).filter(
+			func(menu: MenuButton) -> bool: return menu.text == "Normal")
+	rules[0].get_popup().index_pressed.emit(1)
+	_check("garage sets the rules", Main.is_mean and rules[0].text == "Mean")
+	rules[0].get_popup().index_pressed.emit(0)
 	_check("garage has a button to change the driver's appearance", garage.find_children("*", "Button", true, false).any(
 			func(button: Button) -> bool: return button.text == "Change appearance"))
 	for kind: String in ["pin", "mount", "fits"]:

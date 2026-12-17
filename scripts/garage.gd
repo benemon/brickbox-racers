@@ -29,6 +29,8 @@ const FAR := 300.0
 ## How far the pointer moves, in pixels, before a press counts as a drag.
 const DRAG_DISTANCE := 12.0
 
+const RULES: Array[String] = ["Normal", "Mean"]
+
 ## The car being worked on, kept while racing. Empty until it is first saved.
 static var car_path := ""
 
@@ -558,6 +560,16 @@ func _build_interface() -> void:
 			func(number: int) -> void: Racer.count = number)
 	_add_number_menu(bar, "Laps", [1, 3, 5, 10], Main.race_laps,
 			func(number: int) -> void: Main.race_laps = number)
+	var rules := MenuButton.new()
+	rules.flat = false
+	rules.focus_mode = Control.FOCUS_NONE
+	rules.text = RULES[int(Main.is_mean)]
+	for rule in RULES:
+		rules.get_popup().add_item(rule)
+	rules.get_popup().index_pressed.connect(func(index: int) -> void:
+		Main.is_mean = index == 1
+		rules.text = RULES[index])
+	bar.add_child(rules)
 	_add_button(bar, "Race", _race.bind(Main.Mode.RACE))
 	_add_button(bar, "Time trial", _race.bind(Main.Mode.TIME_TRIAL))
 	_add_button(bar, "Test drive", _race.bind(Main.Mode.TEST_DRIVE))

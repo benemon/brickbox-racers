@@ -12,7 +12,8 @@ const SECONDS_WRECKED := 3.0
 const SPRINT := 50.0
 ## Slower than this counts as standing still, in km/h.
 const STANDING := 1.0
-## How long to watch the player cross the line before the podium.
+## How long to watch the player cross the line before the podium, or their wreck before
+## the other cars.
 const SECONDS_TO_PODIUM := 3.0
 ## How long a new position must last before it shows, so that it does not flicker when
 ## two cars are side by side.
@@ -20,6 +21,8 @@ const SECONDS_IN_POSITION := 0.25
 
 static var mode := Mode.RACE
 static var race_laps := 3
+## Whether a crash ends the race, or the car is rebuilt.
+static var is_mean := false
 
 var car: Racer
 var laps := LapTimer.new()
@@ -63,6 +66,8 @@ func _ready() -> void:
 	_best_laps.load(BEST_LAPS)
 	laps.best = _best_laps.get_value(Track.name, car.data.name, 0.0)
 	_menu.rebuild.connect(_rebuild)
+	if car.keeps_damage:
+		_menu.leave_out_rebuild()
 	add_child(_menu)
 	if mode == Mode.RACE:
 		_start_race()
@@ -98,6 +103,9 @@ func _physics_process(delta: float) -> void:
 			_time_lap(delta)
 	if race:
 		_run_race()
+	elif car.keeps_damage and car.is_wrecked() and _results == null:
+		car.driven_by = Racer.Hands.NOBODY
+		_show_results("Wrecked")
 	_show_warning()
 
 
@@ -128,15 +136,23 @@ func _run_race() -> void:
 		_say(str(ceili(-race.clock)), 0.1)
 	elif race.clock < 1.0:
 		_say("Go!", 0.1)
-	if not race.times.has(car):
+	if not race.times.has(car) and not race.outs.has(car):
 		return
 	if _results == null:
-		_menu.allow_rebuild(false)
-		_results = Results.new(race)
-		_results.podium.connect(_show_podium)
-		add_child(_results)
-	if _podium == null and race.is_podium_full() and race.clock > race.times[car] + SECONDS_TO_PODIUM:
+		_show_results("Wrecked" if race.outs.has(car) else "")
+	if race.clock < race.times.get(car, race.outs.get(car)) + SECONDS_TO_PODIUM:
+		return
+	if race.outs.has(car) and not race.outs.has(race.order()[0]):
+		_camera.target = race.order()[0]
+	if _podium == null and race.is_podium_full():
 		_show_podium()
+
+
+func _show_results(title: String) -> void:
+	_menu.allow_rebuild(false)
+	_results = Results.new(title, race)
+	_results.podium.connect(_show_podium)
+	add_child(_results)
 
 
 func _show_podium() -> void:
@@ -148,7 +164,10 @@ func _show_podium() -> void:
 		return
 	var drivers := PackedStringArray()
 	for racer in race.order():
-		drivers.append(racer.driver_id())
+		if not race.outs.has(racer):
+			drivers.append(racer.driver_id())
+	if drivers.is_empty():
+		return
 	_podium = Podium.new(drivers, self)
 	var layer := CanvasLayer.new()
 	layer.add_child(_podium)
@@ -180,7 +199,7 @@ func _return_to_track(delta: float) -> void:
 	else:
 		_off_track_for += delta
 	_wrecked_for = _wrecked_for + delta if car.is_wrecked() else 0.0
-	if _off_track_for >= SECONDS_OFF_TRACK or _wrecked_for >= SECONDS_WRECKED:
+	if _off_track_for >= SECONDS_OFF_TRACK or (_wrecked_for >= SECONDS_WRECKED and not car.keeps_damage):
 		_rebuild()
 
 
@@ -192,7 +211,7 @@ func _say(text: String, seconds: float) -> void:
 func _show_warning() -> void:
 	var is_playing := car.driven_by == Racer.Hands.PLAYER
 	_warning.visible = true
-	if is_playing and _wrecked_for > 0.0:
+	if is_playing and _wrecked_for > 0.0 and not car.keeps_damage:
 		_warning.text = "Rebuild: %d" % ceili(SECONDS_WRECKED - _wrecked_for)
 	elif is_playing and _off_track_for > 0.0:
 		_warning.text = "Return to track: %d" % ceili(SECONDS_OFF_TRACK - _off_track_for)
@@ -222,6 +241,7 @@ static func time_text(seconds: float) -> String:
 func _start_race() -> void:
 	race = Race.new()
 	race.laps = race_laps
+	race.is_mean = is_mean
 	race.racers.append(car)
 	for i in Racer.count:
 		var racer := Racer.new(LdrLoader.load_car(Racer.FOLDER + DirAccess.get_files_at(Racer.FOLDER)[i]))
@@ -236,6 +256,7 @@ func _start_race() -> void:
 
 
 func _add_car(racer: Racer, spot: Transform3D, dot: Color) -> void:
+	racer.keeps_damage = is_mean and mode != Mode.TEST_DRIVE
 	add_child(racer)
 	racer.place(spot.origin, spot.basis.z)
 	if LDrawLibrary.is_installed():
