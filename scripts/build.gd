@@ -49,15 +49,13 @@ static func clips(part: CarData.Part) -> Clips:
 
 
 ## A stud grips beside a tube, in the middle of one of the part's own stud squares,
-## or inside an open tube. A 1 x 1 has no tube and grips with its walls.
+## or inside an open tube. A part one stud wide with no tubes grips with its walls.
 static func _find_studs(part: CarData.Part, found: Clips) -> void:
 	var spec := part.spec
 	var corner := Vector2(spec.centre[0] - spec.size[0] / 2.0, spec.centre[2] - spec.size[2] / 2.0)
 	var bottom: float = spec.centre[1] + spec.size[1] / 2.0
 	var studs := []
 	var sockets := {}
-	if spec.size[0] == 20 and spec.size[2] == 20:
-		sockets[Vector3(spec.centre[0], bottom, spec.centre[2])] = true
 	for stud in LDrawLibrary.model(part.id).studs:
 		var name: String = stud[0]
 		var at: Vector3 = stud[1].origin
@@ -76,25 +74,36 @@ static func _find_studs(part: CarData.Part, found: Clips) -> void:
 			var inside := Rect2(corner, Vector2(spec.size[0], spec.size[2])).has_point(square)
 			if inside and across.length() < SLACK:
 				sockets[Vector3(square.x, bottom, square.y)] = true
+	if sockets.is_empty() and minf(spec.size[0], spec.size[2]) == 20.0:
+		for x in range(10, int(spec.size[0]), 20):
+			for z in range(10, int(spec.size[2]), 20):
+				sockets[Vector3(corner.x + x, bottom, corner.y + z)] = true
 	found.gives["stud"] = studs
 	found.takes["stud"] = sockets.keys().map(
 			func(at: Vector3) -> Transform3D: return Transform3D(Basis.IDENTITY, at))
 
 
 static func are_joined(a: CarData.Part, b: CarData.Part) -> bool:
-	return _fits_into(a, b) or _fits_into(b, a)
-
-
-static func _fits_into(giver: CarData.Part, taker: CarData.Part) -> bool:
-	for kind in clips(giver).gives:
-		for take: Transform3D in clips(taker).takes.get(kind, []):
-			var wanted := taker.placement * take
-			for give: Transform3D in clips(giver).gives[kind]:
-				var has := giver.placement * give
-				if has.origin.distance_to(wanted.origin) < SLACK and (kind == "stud"
-						or has.basis.z.dot(wanted.basis.z) > 0.99):
-					return true
+	for kind in clips(a).gives:
+		if joins(a, b, kind) > 0:
+			return true
+	for kind in clips(b).gives:
+		if joins(b, a, kind) > 0:
+			return true
 	return false
+
+
+## How many of one part's studs, or other clips, are in another part.
+static func joins(giver: CarData.Part, taker: CarData.Part, kind: String) -> int:
+	var count := 0
+	for take: Transform3D in clips(taker).takes.get(kind, []):
+		var wanted := taker.placement * take
+		for give: Transform3D in clips(giver).gives.get(kind, []):
+			var has := giver.placement * give
+			if has.origin.distance_to(wanted.origin) < SLACK and (kind == "stud"
+					or has.basis.z.dot(wanted.basis.z) > 0.99):
+				count += 1
+	return count
 
 
 static func clash(a: CarData.Part, b: CarData.Part) -> bool:

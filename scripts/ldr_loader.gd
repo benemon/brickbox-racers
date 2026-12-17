@@ -101,12 +101,21 @@ static func save_car(path: String, parts: Array[CarData.Part]) -> Error:
 
 
 static func load_car(path: String) -> CarData:
+	var car := read(path)
+	_add_totals(car)
+	_pair_wheels(car)
+	for warning in car.warnings:
+		push_warning(warning)
+	return car
+
+
+## Reads only the parts in a file, whether or not they make a car.
+static func read(path: String) -> CarData:
 	var car := CarData.new()
 	car.name = path.get_file().get_basename()
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		_warn(car, "%s: cannot open file" % path)
-		push_warning(car.warnings[0])
 		return car
 
 	var line_number := 0
@@ -128,11 +137,6 @@ static func load_car(path: String) -> CarData:
 		var part := make_part(id, fields[1], LDrawLibrary.placement_from(fields))
 		part.where = where
 		car.parts.append(part)
-
-	_add_totals(car)
-	_pair_wheels(car)
-	for warning in car.warnings:
-		push_warning(warning)
 	return car
 
 

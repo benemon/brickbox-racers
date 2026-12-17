@@ -8,12 +8,20 @@ const ROOT := "res://ldraw/"
 const DRIVERS := "res://drivers/"
 ## The colour code meaning "whatever colour the part is".
 const PART_COLOUR := "16"
+## The name under which a mesh carries another with its edge lines.
+const EDGES := "edges"
+## Faces that meet at less than this are one curved surface, in radians.
+const SMOOTH_ANGLE := 0.6
+## Corners closer than this are the same one, in metres.
+const WELD := 0.0005
 
 
 ## One .dat file, in LDU with LDraw axes.
 class Model:
 	## Triangle corners for each colour code.
 	var triangles: Dictionary[String, PackedVector3Array] = {}
+	## Both ends of each edge line.
+	var edges: PackedVector3Array = []
 	## Name and placement of each stud or tube primitive.
 	var studs: Array[Array] = []
 
@@ -70,22 +78,54 @@ static func forget(id: String) -> void:
 static func _build(source: Model) -> ArrayMesh:
 	if source.triangles.is_empty():
 		return null
-	var built := ArrayMesh.new()
+	var built := ImporterMesh.new()
 	for code in source.triangles:
 		var vertices := LdrLoader.TO_GODOT * source.triangles[code]
-		var normals := PackedVector3Array()
-		normals.resize(vertices.size())
-		for i in range(0, vertices.size(), 3):
-			var normal := (vertices[i + 2] - vertices[i]).cross(vertices[i + 1] - vertices[i]).normalized()
-			for corner in 3:
-				normals[i + corner] = normal
-		var arrays := []
-		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = vertices
-		arrays[Mesh.ARRAY_NORMAL] = normals
-		built.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		built.surface_set_name(built.get_surface_count() - 1, code)
-	return built
+		var surface := SurfaceTool.new()
+		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var normals := _normals(vertices)
+		for i in vertices.size():
+			surface.set_normal(normals[i])
+			surface.add_vertex(vertices[i])
+		surface.index()
+		built.add_surface(Mesh.PRIMITIVE_TRIANGLES, surface.commit_to_arrays(), [], {}, null, code)
+	# Far away, the engine draws simpler versions.
+	built.generate_lods(rad_to_deg(SMOOTH_ANGLE), 0.0, [])
+	var result := built.get_mesh()
+	if not source.edges.is_empty():
+		var lines := []
+		lines.resize(Mesh.ARRAY_MAX)
+		lines[Mesh.ARRAY_VERTEX] = LdrLoader.TO_GODOT * source.edges
+		var edges := ArrayMesh.new()
+		edges.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, lines)
+		result.set_meta(EDGES, edges)
+	return result
+
+
+## A normal for each triangle corner, shared between faces that meet at a shallow
+## angle so that round parts look round.
+static func _normals(vertices: PackedVector3Array) -> PackedVector3Array:
+	var faces := PackedVector3Array()
+	var meeting: Dictionary[Vector3i, PackedInt32Array] = {}
+	for i in range(0, vertices.size(), 3):
+		faces.append((vertices[i + 2] - vertices[i]).cross(vertices[i + 1] - vertices[i]).normalized())
+		for corner in 3:
+			var place := Vector3i((vertices[i + corner] / WELD).round())
+			if not meeting.has(place):
+				meeting[place] = PackedInt32Array()
+			meeting[place].append(faces.size() - 1)
+	var shallow := cos(SMOOTH_ANGLE)
+	var normals := PackedVector3Array()
+	for i in vertices.size():
+		var own := faces[i / 3]
+		var sum := Vector3.ZERO
+		for face in meeting[Vector3i((vertices[i] / WELD).round())]:
+			# LDraw files mix winding directions, so a neighbour may face the other way.
+			var facing := faces[face].dot(own)
+			if absf(facing) > shallow:
+				sum += faces[face] * signf(facing)
+		normals.append(sum.normalized())
+	return normals
 
 
 static func _read(file: String) -> Model:
@@ -108,11 +148,14 @@ static func _parse(source: String) -> Model:
 				var placement := placement_from(fields)
 				for code in child.triangles:
 					_add(result, fields[1] if code == PART_COLOUR else code, placement * child.triangles[code])
+				result.edges.append_array(placement * child.edges)
 				if child_name.begins_with("stud"):
 					result.studs.append([child_name, placement])
 				else:
 					for stud in child.studs:
 						result.studs.append([stud[0], placement * stud[1]])
+			"2":
+				result.edges.append_array([_point(fields, 2), _point(fields, 5)])
 			"3":
 				_add(result, fields[1], [_point(fields, 2), _point(fields, 5), _point(fields, 8)])
 			"4":
@@ -128,7 +171,7 @@ static func _add(to: Model, code: String, triangles: PackedVector3Array) -> void
 
 
 static func text(file: String) -> String:
-	for folder: String in [ROOT + "parts/", ROOT + "p/", DRIVERS, DriverDesign.FOLDER]:
+	for folder: String in [ROOT + "parts/", ROOT + "p/", DRIVERS, DriverDesign.FOLDER, Circuit.FOLDER]:
 		if FileAccess.file_exists(folder + file):
 			return FileAccess.get_file_as_string(folder + file)
 	return ""

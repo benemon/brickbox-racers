@@ -9,7 +9,7 @@ body and legs, or start from a ready-made one. The same driver races every car.
 Then comes the garage. The car sits on a lift with its front to the roller door. The camera can zoom out
 through the door, but not through the walls. Click a part in the tray, then click where it should
 clip on. Dragging works too. Click a part on the car to pick it up again. Race! saves the car and takes
-it to the track. Controls are a small subset of Kerbal Space Program's vehicle assembly building:
+it to the track picked in the Circuit list, against up to three rivals. Controls are a small subset of Kerbal Space Program's vehicle assembly building:
 
 | Control | Does |
 |---|---|
@@ -21,7 +21,7 @@ it to the track. Controls are a small subset of Kerbal Space Program's vehicle a
 | Cmd-Z | Undo |
 
 A car needs a seat to race. Drag the driver from the Driver tab to choose a seat,
-or press Race! and they take the first free one. Change driver goes back to the
+or press Race! and they take the first free one. Change appearance goes back to the
 driver's look.
 
 The people in the background are the ready-made drivers. They keep out of the way.
@@ -32,13 +32,35 @@ LDraw editor.
 Ready-made drivers are LDraw models in `drivers/`; add a file there to add one.
 What the driver can wear is listed in `data/driver_parts.json`.
 
-On the track, W/S accelerate and brake, A/D steer, and Esc goes back to the garage.
+On the track, W/S accelerate and brake, A/D steer, R rebuilds the car, and Esc goes
+back to the garage. The map in the top right corner shows every car; yours is red.
+Rivals set off when you first accelerate.
 The look, scroll and zoom controls work there too. A lap counts if the car keeps
-to the track all the way round. Each car's best lap is kept under its name.
-After 5 seconds off the track, the car is put back where it left.
+to the track all the way round. Each car's best lap on each circuit is kept under its
+name. After 5 seconds off the track, the car is put back where it left.
+
+Cars and scenery are bricks held together by their studs, so a hard enough hit breaks
+them. Speed, weight, where the hit lands and how many studs hold each part all count.
+A car that loses its driver, all its wheels or all its power is rebuilt on the track
+after 3 seconds. Smashed scenery stays smashed until the next race. The saved car
+never changes. `STUD_HOLD` in `scripts/structure.gd` sets how strong a stud is.
 
 Cars are LDraw `.ldr` files, saved on a Mac in
 `~/Library/Application Support/Godot/app_userdata/Brick Racer/cars/`.
+
+## Rivals
+
+Each rival is a car in `rivals/`, an LDraw file like any other, with a ready-made driver. Where they
+start, their lanes and their pace are in `GRID` in `scripts/racer.gd`. They break like
+any other car, and go back to the track after 4 seconds stuck, wrecked or off it.
+
+## Circuits
+
+Circuits are in `data/circuits.json`, with distances in metres. `corners` lists each
+bend as x, z and radius; a radius of 0 is a point on a straight. The first corner is the
+start line. `scenery` places models from `scenery/` at a distance round the lap (`at`)
+and to the left (`side`; negative is right). `every` and `count` repeat one, and `turn`
+rotates it in degrees. Minifigures set the scale of the buildings: each has a door they fit through.
 
 ## Brick models
 
@@ -62,6 +84,11 @@ godot --headless --fixed-fps 60 --path . --script tests/check.gd
 
 Part models come from the [LDraw parts library](https://www.ldraw.org), by the
 LDraw community, licensed under CC BY 4.0. See `ldraw/CAreadme.txt`.
+
+Circuit shapes and the places of buildings and trees are adapted from
+[OpenStreetMap](https://www.openstreetmap.org/copyright) data, © OpenStreetMap
+contributors, available under the Open Database License. So `data/circuits.json` is
+under that licence too.
 
 LEGO is a trademark of the LEGO Group, which does not sponsor or endorse this
 project.

@@ -36,6 +36,10 @@ to_garage={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"physical_keycode":4194305)]
 }
+rebuild={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":82)]
+}
 turn_part_left={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"physical_keycode":65)]
@@ -56,3 +60,9 @@ undo={
 [physics]
 
 3d/physics_engine="Jolt Physics"
+
+[rendering]
+
+anti_aliasing/quality/msaa_3d=1
+mesh_lod/lod_change/threshold_pixels=2.0
+scaling_3d/scale=0.8

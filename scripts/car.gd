@@ -18,11 +18,24 @@ const DRAG := 0.11
 ## 0 means cornering never tips the car, 1 is the full tipping force.
 const ROLL_INFLUENCE := 0.2
 const SUSPENSION_TRAVEL := 0.12
+## How far a wheel's solid core stops short of the tread, so that it stays off the
+## ground when the car squats.
+const GROUND_CLEARANCE := 0.18
 ## Upright is 1, on its side is 0.
 const TIPPED_BELOW := 0.5
 const RECOVERY_SECONDS := 2.5
 
 var data: CarData
+var structure: Structure
+## The part each collision shape belongs to.
+var shape_parts: Array[CarData.Part] = []
+## Holds the pieces that have come off. Not a Node3D, so they do not move with the car.
+var lost := Node.new()
+## The car as it was built in the garage.
+var _whole: CarData
+var _whole_structure: Structure
+## Which wheels steer: those ahead of this, along the car.
+var _middle := 0.0
 ## The tyre data for each wheel node.
 var _wheels: Dictionary[VehicleWheel3D, CarData.Wheel] = {}
 var _throttle := 0.0
@@ -30,23 +43,48 @@ var _tipped_for := 0.0
 
 
 func _init(car_data: CarData) -> void:
-	data = car_data
-	mass = maxf(data.mass, 1.0)
+	_whole = car_data
+	_whole_structure = Structure.new(_whole.parts)
+	for wheel in _whole.wheels:
+		_middle += wheel.position.z / _whole.wheels.size()
 	center_of_mass_mode = CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = Vector3.ZERO
 	linear_damp = DRAG
 	can_sleep = false
+	add_child(lost)
+	build(_whole, _whole_structure)
 
+
+## Makes the car out of these parts, leaving the rest of the world where it was.
+func build(car_data: CarData, its_structure: Structure) -> void:
+	for child in get_children():
+		if child != lost:
+			remove_child(child)
+			child.queue_free()
+	if data and is_inside_tree():
+		global_transform = global_transform.translated_local(
+				car_data.centre_of_gravity - data.centre_of_gravity)
+	data = car_data
+	structure = Structure.new(its_structure.parts, its_structure.joints)
+	shape_parts.clear()
+	_wheels.clear()
+	mass = maxf(data.mass, 1.0)
 	var wheel_parts: Array[CarData.Part] = []
-	var middle := 0.0
 	for wheel in data.wheels:
 		wheel_parts.append_array(wheel.parts)
-		middle += wheel.position.z / data.wheels.size()
-	for wheel in data.wheels:
-		_add_wheel(wheel, wheel.position.z > middle)
+		_add_wheel(wheel, wheel.position.z > _middle)
 	for part in data.parts:
 		if part not in wheel_parts:
 			_add_body_part(part)
+
+
+## Whether the car has lost its driver, all its wheels or all its power.
+func is_wrecked() -> bool:
+	var has_driver := func(some: CarData) -> bool:
+		return some.parts.any(func(part: CarData.Part) -> bool: return part.spec.role == "driver")
+	return (has_driver.call(_whole) and not has_driver.call(data)) \
+			or (data.wheels.is_empty() and not _whole.wheels.is_empty()) \
+			or (data.engine_power + data.thrust == 0.0 and _whole.engine_power + _whole.thrust > 0.0)
 
 
 ## Height of the centre of gravity when the car rests on the ground.
@@ -55,7 +93,7 @@ func ride_height() -> float:
 	for wheel in data.wheels:
 		height = maxf(height, wheel.radius - wheel.position.y + data.centre_of_gravity.y)
 	for child in get_children():
-		if child is CollisionShape3D:
+		if child is CollisionShape3D and child.shape is BoxShape3D:
 			height = maxf(height, child.shape.size.y / 2.0 - child.position.y)
 	return height
 
@@ -82,9 +120,16 @@ func _apply_tyres() -> void:
 	apply_central_force(-linear_velocity.limit_length(1.0) * resistance * mass * get_gravity().length())
 
 
+## The pedal, with less than nothing for the brake, and the steering, with left as
+## more than nothing.
+func _controls() -> Vector2:
+	return Vector2(Input.get_axis("brake", "accelerate"), Input.get_axis("steer_right", "steer_left"))
+
+
 func _drive(delta: float) -> void:
 	var speed := forward_speed()
-	var pedal := Input.get_action_strength("accelerate") - Input.get_action_strength("brake")
+	var controls := _controls()
+	var pedal := 0.0 if is_wrecked() else controls.x
 	var braking := pedal * speed < 0.0 and absf(speed) > 1.0
 	_throttle = move_toward(_throttle, pedal, THROTTLE_RATE * delta)
 
@@ -103,7 +148,7 @@ func _drive(delta: float) -> void:
 	_fire_jets()
 
 	var limit := lerpf(MAX_STEER, STEER_AT_SPEED, clampf(absf(speed) / FAST, 0.0, 1.0))
-	var target := Input.get_axis("steer_right", "steer_left") * limit
+	var target := controls.y * limit
 	steering = move_toward(steering, target, STEER_RATE * delta)
 
 
@@ -125,8 +170,12 @@ func _recover_if_tipped(delta: float) -> void:
 		place(global_position, global_basis.z)
 
 
-## Stands the car still and upright on the ground at a position, facing a heading.
+## Stands the car still, whole and upright on the ground at a position, facing a heading.
 func place(where: Vector3, heading: Vector3) -> void:
+	if data != _whole:
+		build(_whole, _whole_structure)
+		for piece in lost.get_children():
+			piece.queue_free()
 	var yaw := atan2(heading.x, heading.z)
 	global_transform = Transform3D(Basis(Vector3.UP, yaw),
 			Vector3(where.x, ride_height() + 0.1, where.z))
@@ -156,15 +205,19 @@ func _add_wheel(wheel: CarData.Wheel, is_front: bool) -> void:
 		node.add_child(visual)
 	add_child(node)
 	_wheels[node] = wheel
+	var cylinder := CylinderShape3D.new()
+	cylinder.radius = maxf(wheel.radius - GROUND_CLEARANCE, 0.05)
+	cylinder.height = wheel.parts[1].size.z
+	var collision := CollisionShape3D.new()
+	collision.shape = cylinder
+	collision.position = wheel.position - data.centre_of_gravity
+	collision.basis = Basis(Vector3.BACK, PI / 2)
+	add_child(collision)
+	shape_parts.append(wheel.parts[1])
 
 
 func _add_body_part(part: CarData.Part) -> void:
 	var visual := PartVisual.new(part)
 	visual.position -= data.centre_of_gravity
 	add_child(visual)
-	var shape := BoxShape3D.new()
-	shape.size = part.size
-	var collision := CollisionShape3D.new()
-	collision.shape = shape
-	collision.transform = Transform3D(part.transform.basis, part.centre - data.centre_of_gravity)
-	add_child(collision)
+	shape_parts.append_array(Bricks.add_shapes(self, part, data.centre_of_gravity))

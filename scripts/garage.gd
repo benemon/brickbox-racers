@@ -543,6 +543,26 @@ func _build_interface() -> void:
 			_open(path))
 	bar.add_child(_open_menu)
 	_add_button(bar, "Undo", undo)
+	var circuits := MenuButton.new()
+	circuits.text = "Circuit: " + Track.name
+	circuits.flat = false
+	circuits.focus_mode = Control.FOCUS_NONE
+	for circuit: String in Track.names():
+		circuits.get_popup().add_item(circuit)
+	circuits.get_popup().index_pressed.connect(func(index: int) -> void:
+		Track.use(circuits.get_popup().get_item_text(index))
+		circuits.text = "Circuit: " + Track.name)
+	bar.add_child(circuits)
+	var rivals := MenuButton.new()
+	rivals.text = "Rivals: %d" % Racer.count
+	rivals.flat = false
+	rivals.focus_mode = Control.FOCUS_NONE
+	for i in Racer.GRID.size() + 1:
+		rivals.get_popup().add_item(str(i))
+	rivals.get_popup().index_pressed.connect(func(index: int) -> void:
+		Racer.count = index
+		rivals.text = "Rivals: %d" % index)
+	bar.add_child(rivals)
 	_add_button(bar, "Race!", _race)
 
 	_message.position = Vector2(16, 56)
@@ -591,8 +611,8 @@ func _build_interface() -> void:
 	for id: String in LdrLoader.catalogue():
 		var spec: Dictionary = LdrLoader.catalogue()[id]
 		# Axle-hole wheels need a Technic axle, which is not in the catalogue. The
-		# driver has a view of their own.
-		if spec.get("mount") == "technic_axle" or spec.role == "driver":
+		# driver has a view of their own, and scenery is not for cars.
+		if spec.get("mount") == "technic_axle" or not spec.has("group"):
 			continue
 		_add_tray_part(_tray_row(tabs, spec.group, spec.get("row", "")), id)
 
@@ -687,7 +707,7 @@ func _show_driver() -> void:
 	picture.custom_minimum_size *= 2.0
 	picture.button_down.connect(take.bind(DriverDesign.player))
 	row.add_child(picture)
-	_add_button(_driver_view, "Change driver", func() -> void:
+	_add_button(_driver_view, "Change appearance", func() -> void:
 		if save():
 			get_tree().change_scene_to_file("res://scenes/driver_maker.tscn"))
 
