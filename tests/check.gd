@@ -51,6 +51,8 @@ func _run() -> void:
 	await _check_test_drive()
 	await _check_mean()
 	await _check_controller()
+	if LDrawLibrary.is_installed():
+		await _check_crash_camera()
 
 	_check_clipping()
 	await _check_garage()
@@ -967,6 +969,54 @@ func _check_breaking() -> void:
 			fast.x > quick.x and fast.y > quick.y and quick.y > 0)
 
 
+## Breaks a spinning car against a wall, then puts it back.
+func _check_crash_camera() -> void:
+	Garage.car_path = "res://cars/tall_heavy.ldr"
+	Main.mode = Main.Mode.TEST_DRIVE
+	for speed: float in [60.0, 90.0]:
+		var world: Main = load("res://scenes/main.tscn").instantiate()
+		root.add_child(world)
+		await _wait(1.0)
+		var car := world.car
+		car.driven_by = Racer.Hands.NOBODY
+		var wall := Bricks.new(Structure.new(LdrLoader.read("res://scenery/wall.ldr").parts))
+		world.add_child(wall)
+		wall.global_position = car.global_position * Vector3(1, 0, 1) + car.global_basis.z * 8.0 + Vector3.UP
+		world._demolition.watch(wall)
+		car.linear_velocity = car.global_basis.z * speed / 3.6
+		car.angular_velocity = Vector3(3, 1, 4)
+		var camera := world._camera
+		var fastest := 0.0
+		var furthest := 0.0
+		for i in 170:
+			var before := camera.global_basis.get_rotation_quaternion()
+			await physics_frame
+			fastest = maxf(fastest, before.angle_to(camera.global_basis.get_rotation_quaternion()) * 60.0)
+			furthest = maxf(furthest, (-camera.global_basis.z).angle_to(
+					_driver_shape(car).global_position - camera.global_position))
+		_check("a car breaks up at %d km/h" % speed, car.lost.get_child_count() > 3)
+		_check("the camera stays steady as it does (%d degrees a second)" % rad_to_deg(fastest),
+				fastest < deg_to_rad(200.0))
+		_check("and keeps the driver in view (%d degrees off)" % rad_to_deg(furthest),
+				furthest > 0.0 and furthest < deg_to_rad(20.0))
+		car.place(car.global_position, -car.global_basis.z)
+		await _wait(3.0)
+		var behind := camera.global_position - car.global_position
+		_check("then goes back behind the rebuilt car", behind.dot(car.global_basis.z) < -5.0)
+		world.free()
+	Main.mode = Main.Mode.TIME_TRIAL
+	await process_frame
+
+
+## The solid shape of a car's driver, in the car or in a piece that came off.
+func _driver_shape(car: Car) -> CollisionShape3D:
+	for body: RigidBody3D in [car] + car.lost.get_children():
+		for i: int in body.shape_parts.size():
+			if body.shape_parts[i].spec.role == "driver":
+				return body.find_children("*", "CollisionShape3D", false, false)[i]
+	return null
+
+
 ## Drives and works the menu as a controller would. The engine sees the same events.
 func _check_controller() -> void:
 	Garage.car_path = "res://cars/low_light.ldr"
@@ -1194,6 +1244,10 @@ func _check_models() -> void:
 		# Studs and pins stick out of the box, so the model may be larger. 1 LDU of tolerance.
 		_check("model of %s matches its catalogue box" % id, mesh != null
 				and mesh.get_aabb().grow(LdrLoader.METRES_PER_LDU).encloses(AABB(centre - size / 2.0, size)))
+		if mesh and spec.get("group") in ["Bricks", "Plates"]:
+			var model := mesh.get_aabb().size
+			_check("%s is as long and wide as its model" % id, absf(model.x - size.x) < 0.02
+					and absf(model.z - size.z) < 0.02)
 
 
 func _check_clipping() -> void:
@@ -1282,12 +1336,12 @@ func _check_garage() -> void:
 	var garage: Garage = current_scene
 	_check("garage starts from nothing", garage.build.parts.is_empty())
 	var menus := garage.find_children("*", "MenuButton", true, false).filter(
-			func(menu: MenuButton) -> bool: return menu.text.begins_with("Circuit"))
+			func(menu: MenuButton) -> bool: return menu.text.begins_with("Track"))
 	var popup: PopupMenu = menus[0].get_popup()
 	_check("garage lists every circuit", popup.item_count == Track.names().size() and popup.item_count == 5)
 	popup.index_pressed.emit(3)
 	_check("choosing a circuit changes the track", Track.name == Track.names()[3]
-			and menus[0].text == "Circuit: " + Track.names()[3])
+			and menus[0].text == "Track: " + Track.names()[3])
 	popup.index_pressed.emit(0)
 	var rivals: PopupMenu = garage.find_children("*", "MenuButton", true, false).filter(
 			func(menu: MenuButton) -> bool: return menu.text.begins_with("Rivals"))[0].get_popup()

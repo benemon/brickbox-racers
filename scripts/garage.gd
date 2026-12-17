@@ -551,7 +551,7 @@ func _build_interface() -> void:
 	bar.add_child(_open_menu)
 	_add_button(bar, "Undo", undo)
 	var circuits := MenuButton.new()
-	circuits.text = "Circuit: " + Track.name
+	circuits.text = "Track: " + Track.name
 	circuits.flat = false
 	circuits.focus_mode = Control.FOCUS_NONE
 	for circuit: String in Track.names():
@@ -559,7 +559,7 @@ func _build_interface() -> void:
 		circuits.get_popup().add_item(circuit if won == 0 else "%s (wins: %d)" % [circuit, won])
 	circuits.get_popup().index_pressed.connect(func(index: int) -> void:
 		Track.use(Track.names()[index])
-		circuits.text = "Circuit: " + Track.name)
+		circuits.text = "Track: " + Track.name)
 	bar.add_child(circuits)
 	_add_number_menu(bar, "Rivals", range(1, Racer.GRID.size() + 1), Racer.count,
 			func(number: int) -> void: Racer.count = number)

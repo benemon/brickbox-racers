@@ -89,6 +89,22 @@ func is_wrecked() -> bool:
 			or (data.engine_power + data.thrust == 0.0 and _whole.engine_power + _whole.thrust > 0.0)
 
 
+func is_tipped() -> bool:
+	return global_basis.y.y < TIPPED_BELOW
+
+
+## Where the driver is, in the car or thrown out of it. Without one, where the car is.
+func driver_position() -> Vector3:
+	for part in data.parts:
+		if part.spec.role == "driver":
+			return to_global(part.centre - data.centre_of_gravity)
+	for piece: Bricks in lost.get_children():
+		for part in piece.structure.parts:
+			if part.spec.role == "driver":
+				return piece.to_global(part.centre - piece.centre)
+	return global_position
+
+
 ## Height of the centre of gravity when the car rests on the ground.
 func ride_height() -> float:
 	var height := 0.0
@@ -163,7 +179,7 @@ func _fire_jets() -> void:
 
 
 func _recover_if_tipped(delta: float) -> void:
-	if global_basis.y.y >= TIPPED_BELOW:
+	if not is_tipped():
 		_tipped_for = 0.0
 		return
 	_tipped_for += delta

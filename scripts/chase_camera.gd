@@ -1,8 +1,12 @@
 class_name ChaseCamera
 extends Camera3D
-## Follows the car. Takes the same camera controls as the garage.
+## Follows the car, or its driver after a crash. Takes the same camera controls as the
+## garage.
 
 const FOLLOW_RATE := 5.0
+## How long a car must be upright and whole enough to drive before the camera swings
+## round behind it again.
+const SECONDS_TO_SETTLE := 0.5
 
 var target: Car
 ## Measured from directly behind the car.
@@ -11,6 +15,11 @@ var _pitch := 0.32
 var _distance := 6.3
 ## How far above the car's centre of gravity to look.
 var _rise := 0.8
+var _heading := 0.0
+var _unsettled_for := 0.0
+## What the camera looks at, and how far that still is from what it follows.
+var _focus := Vector3.ZERO
+var _slip := Vector3.ZERO
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -35,12 +44,22 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	# Only the heading is used, so the camera stays level when the car rolls.
-	var heading := atan2(target.global_basis.z.x, target.global_basis.z.z)
-	var offset := Basis.from_euler(Vector3(_pitch, heading + _yaw, 0)) * Vector3.FORWARD * _distance
-	var focus := target.global_position + Vector3.UP * _rise
-	global_position = global_position.lerp(focus + offset, 1.0 - exp(-FOLLOW_RATE * delta))
-	look_at(focus)
+	var was_settled := _unsettled_for <= 0.0
+	_unsettled_for -= delta
+	if target.is_wrecked() or target.is_tipped():
+		_unsettled_for = SECONDS_TO_SETTLE
+	var is_settled := _unsettled_for <= 0.0
+	# Only the heading is used, so the camera stays level when the car rolls. A tumbling
+	# car points every way in turn, so then the last heading is kept.
+	if is_settled:
+		_heading = atan2(target.global_basis.z.x, target.global_basis.z.z)
+	var followed := target.global_position if is_settled else target.driver_position()
+	_slip = _focus - followed if is_settled != was_settled else _slip * exp(-FOLLOW_RATE * delta)
+	_focus = followed + _slip
+	var middle := _focus + Vector3.UP * _rise
+	var offset := Basis.from_euler(Vector3(_pitch, _heading + _yaw, 0)) * Vector3.FORWARD * _distance
+	global_position = global_position.lerp(middle + offset, 1.0 - exp(-FOLLOW_RATE * delta))
+	look_at(middle)
 
 
 func _scroll(direction: float, zoom: bool) -> void:

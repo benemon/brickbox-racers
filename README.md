@@ -14,7 +14,7 @@ Deleting a game moves it to the Bin.
 Then comes the garage. The car sits on a lift with its front to the roller door. The camera can zoom out
 through the door, but not through the walls. Click a part in the tray, then click where it should
 clip on. Dragging works too. Click a part on the car to pick it up again. Race, Time trial and Test drive save
-the car and take it to the track picked in the Circuit list. Controls are a small subset of Kerbal Space Program's vehicle assembly building:
+the car and take it to the track picked in the Track list. Controls are a small subset of Kerbal Space Program's vehicle assembly building:
 
 | Control | Does |
 |---|---|
