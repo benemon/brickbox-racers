@@ -5,7 +5,6 @@ enum Mode { RACE, TIME_TRIAL, TEST_DRIVE }
 
 ## Metres behind the start line.
 const START := 4.0
-const BEST_LAPS := "user://best_laps.cfg"
 const SECONDS_OFF_TRACK := 5.0
 const SECONDS_WRECKED := 3.0
 ## The speed that a test drive times the car to, in km/h.
@@ -21,8 +20,6 @@ const SECONDS_IN_POSITION := 0.25
 
 static var mode := Mode.RACE
 static var race_laps := 3
-## Whether a crash ends the race, or the car is rebuilt.
-static var is_mean := false
 
 var car: Racer
 var laps := LapTimer.new()
@@ -52,6 +49,7 @@ var _menu := PauseMenu.new()
 
 
 func _ready() -> void:
+	Music.silence()
 	add_child(_demolition)
 	# Without the library the studs are unknown, so nothing could hold together.
 	if LDrawLibrary.is_installed():
@@ -63,7 +61,7 @@ func _ready() -> void:
 	_add_car(car, start, Color.RED)
 	_camera.target = car
 	_camera.global_position = start * Vector3(0, 3, -6)
-	_best_laps.load(BEST_LAPS)
+	_best_laps.load(SavedGame.folder + SavedGame.BEST_LAPS)
 	laps.best = _best_laps.get_value(Track.name, car.data.name, 0.0)
 	_menu.rebuild.connect(_rebuild)
 	if car.keeps_damage:
@@ -112,7 +110,7 @@ func _physics_process(delta: float) -> void:
 func _time_lap(delta: float) -> void:
 	if laps.step(car.global_position, delta) and laps.last == laps.best:
 		_best_laps.set_value(Track.name, car.data.name, laps.best)
-		_best_laps.save(BEST_LAPS)
+		_best_laps.save(SavedGame.folder + SavedGame.BEST_LAPS)
 	if laps.progress > 0.0:
 		car.along = laps.progress
 	if laps.last == INF and laps.current == 0.0:
@@ -139,6 +137,8 @@ func _run_race() -> void:
 	if not race.times.has(car) and not race.outs.has(car):
 		return
 	if _results == null:
+		if race.times.has(car) and race.order()[0] == car:
+			SavedGame.add_win(Track.name)
 		_show_results("Wrecked" if race.outs.has(car) else "")
 	if race.clock < race.times.get(car, race.outs.get(car)) + SECONDS_TO_PODIUM:
 		return
@@ -241,7 +241,7 @@ static func time_text(seconds: float) -> String:
 func _start_race() -> void:
 	race = Race.new()
 	race.laps = race_laps
-	race.is_mean = is_mean
+	race.is_mean = SavedGame.is_mean
 	race.racers.append(car)
 	for i in Racer.count:
 		var racer := Racer.new(LdrLoader.load_car(Racer.FOLDER + DirAccess.get_files_at(Racer.FOLDER)[i]))
@@ -256,7 +256,7 @@ func _start_race() -> void:
 
 
 func _add_car(racer: Racer, spot: Transform3D, dot: Color) -> void:
-	racer.keeps_damage = is_mean and mode != Mode.TEST_DRIVE
+	racer.keeps_damage = SavedGame.is_mean and mode != Mode.TEST_DRIVE
 	add_child(racer)
 	racer.place(spot.origin, spot.basis.z)
 	if LDrawLibrary.is_installed():

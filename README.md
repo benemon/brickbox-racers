@@ -3,8 +3,13 @@
 A small racing game where the way a car is built affects how it drives.
 Needs Godot 4.8. Run it with `godot --path .`
 
-The first start asks you to make a driver: pick a name, hair or a hat, a face, a
-body and legs, or start from a ready-made one. The same driver races every car.
+A new game asks you to make a driver: pick a name, hair or a hat, a face, a body and
+legs, or start from a ready-made one. The same driver races every car. Then pick the
+rules, which last for the whole game. Under Normal, a wrecked car is rebuilt. Under Mean,
+it is out of the race.
+
+Each game keeps its own driver, cars, best laps and wins. A win is finishing a race first.
+Deleting a game moves it to the Bin.
 
 Then comes the garage. The car sits on a lift with its front to the roller door. The camera can zoom out
 through the door, but not through the walls. Click a part in the tray, then click where it should
@@ -32,7 +37,8 @@ LDraw editor.
 Ready-made drivers are LDraw models in `drivers/`; add a file there to add one.
 What the driver can wear is listed in `data/driver_parts.json`.
 
-On the track, W/S accelerate and brake, and A/D steer. Esc stops the game and opens a
+On the track, W/S accelerate and brake, and A/D steer. On a controller, use the triggers
+and the left stick. Esc, or the menu button, stops the game and opens a
 menu: resume, rebuild the car, restart, or go back to the garage. The map in the top
 right corner shows every car; yours is red. The look, scroll and zoom controls work
 there too.
@@ -47,12 +53,13 @@ name. After 5 seconds off the track, the car is put back where it left.
 Cars and scenery are bricks held together by their studs, so a hard enough hit breaks
 them. Speed, weight, where the hit lands and how many studs hold each part all count.
 A car that loses its driver, all its wheels or all its power is rebuilt on the track
-after 3 seconds, or is out if the rules are Mean. Under those, damage lasts until the
+after 3 seconds, or is out if the rules are Mean. Under Mean, damage lasts until the
 race restarts, and a rival that cannot move for 10 seconds is out too. Smashed scenery stays smashed until the race restarts. The saved car
 never changes. `STUD_HOLD` in `scripts/structure.gd` sets how strong a stud is.
 
-Cars are LDraw `.ldr` files, saved on a Mac in
-`~/Library/Application Support/Godot/app_userdata/Brick Racer/cars/`.
+Cars are LDraw `.ldr` files. On a Mac, each game is a folder in
+`~/Library/Application Support/Godot/app_userdata/Brick Racer/games/`, with its cars in
+`cars/`. Cars saved before there were games are copied into the first one.
 
 ## Rivals
 
@@ -90,6 +97,10 @@ godot --headless --fixed-fps 60 --path . --script tests/check.gd
 
 Part models come from the [LDraw parts library](https://www.ldraw.org), by the
 LDraw community, licensed under CC BY 4.0. See `ldraw/CAreadme.txt`.
+
+The music is "Limit 70" by Kevin MacLeod (incompetech.com), licensed under
+[Creative Commons: By Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). It
+has been compressed to a smaller file.
 
 Circuit shapes and the places of buildings and trees are adapted from
 [OpenStreetMap](https://www.openstreetmap.org/copyright) data, © OpenStreetMap

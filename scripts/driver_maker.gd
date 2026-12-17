@@ -15,6 +15,9 @@ const CENTRE := Vector3(0, 0.65, 0)
 ## How far down the picture the driver stands, so the garage's sign shows.
 const LOWERED := 0.14
 
+## Whether this is for a new game, or changes the driver of the one being played.
+static var is_new := true
+
 var design: DriverDesign
 ## Which tab what is worn came from, so its colour is kept within that tab.
 var _worn_from := ""
@@ -29,9 +32,10 @@ var _panel := PanelContainer.new()
 
 
 func _ready() -> void:
-	design = DriverDesign.read(DriverDesign.player if DriverDesign.player_exists() else START_FROM)
+	Music.play_on(get_tree())
+	design = DriverDesign.read(START_FROM if is_new else DriverDesign.player)
 	_build_interface()
-	if DriverDesign.player_exists():
+	if not is_new:
 		_name_box.text = design.name
 	_show_figure()
 
@@ -83,6 +87,10 @@ func finish() -> void:
 	if design.name.is_empty():
 		_message.text = "No name"
 		return
+	if is_new:
+		MainMenu.new_driver = design
+		get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+		return
 	var error := design.save_as_player()
 	if error != OK:
 		_message.text = "Not saved: %s" % error_string(error)
@@ -112,7 +120,12 @@ func _build_interface() -> void:
 	done.text = "Done"
 	done.pressed.connect(finish)
 	bar.add_child(done)
-	for control: Control in [_name_box, done, _message]:
+	var back := Button.new()
+	back.text = "Back"
+	back.pressed.connect(func() -> void:
+		get_tree().change_scene_to_file("res://scenes/%s.tscn" % ("main_menu" if is_new else "garage")))
+	bar.add_child(back)
+	for control: Control in [_name_box, done, back, _message]:
 		control.add_theme_font_size_override("font_size", 24)
 	_message.position = Vector2(16, 68)
 	_message.add_theme_constant_override("outline_size", 8)

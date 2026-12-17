@@ -3,14 +3,13 @@ extends RefCounted
 ## A minifigure as LDraw text. Each change rewrites the lines for one piece, so the
 ## pose comes from the design it started as.
 
-const FOLDER := "user://drivers/"
 ## What marks the lines of each piece. Anything else is worn on the head.
 const PIECES := {"Hips": "3815", "Right leg": "3816", "Left leg": "3817", "Body": "973",
 		"Right arm": "3818", "Left arm": "3819", "Hands": "3820", "Face": "3626"}
 const UPRIGHT := "1 0 0 0 1 0 0 0 1"
 const SITTING := "1 0 0 0 0 1 0 -1 0"
 
-## The player's own driver: a file in FOLDER, and its part ID in a car.
+## The player's own driver: a file in the saved game, and its part ID in a car.
 static var player := "player 1.ldr"
 
 var name := ""
@@ -18,12 +17,16 @@ var _lines: PackedStringArray = []
 
 
 static func player_exists() -> bool:
-	return FileAccess.file_exists(FOLDER + player)
+	return not SavedGame.folder.is_empty() and FileAccess.file_exists(SavedGame.folder + player)
 
 
 static func read(id: String) -> DriverDesign:
+	return parse(LDrawLibrary.text(id))
+
+
+static func parse(source: String) -> DriverDesign:
 	var design := DriverDesign.new()
-	var lines := LDrawLibrary.text(id).split("\n", false)
+	var lines := source.split("\n", false)
 	design.name = lines[0].trim_prefix("0 ")
 	design.copy(lines)
 	return design
@@ -62,8 +65,7 @@ func joints(is_seated: bool) -> Dictionary[String, String]:
 
 
 func save_as_player() -> Error:
-	DirAccess.make_dir_recursive_absolute(FOLDER)
-	var file := FileAccess.open(FOLDER + player, FileAccess.WRITE)
+	var file := FileAccess.open(SavedGame.folder + player, FileAccess.WRITE)
 	if file == null:
 		return FileAccess.get_open_error()
 	file.store_string(text())

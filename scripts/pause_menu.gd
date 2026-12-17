@@ -4,8 +4,9 @@ extends CanvasLayer
 
 signal rebuild
 
-const KEYS := "W, S: accelerate, brake\nA, D: steer\nDrag: look\nScroll: up, down\nPinch, Shift-scroll: zoom"
+const KEYS := "W, S or triggers: accelerate, brake\nA, D or left stick: steer\nDrag: look\nScroll: up, down\nPinch, Shift-scroll: zoom"
 
+var _resume: Button
 var _rebuild: Button
 
 
@@ -23,7 +24,8 @@ func _init() -> void:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 14)
 	middle.add_child(column)
-	column.add_child(BrickButton.new("Resume", "2", _show.bind(false)))
+	_resume = BrickButton.new("Resume", "2", _show.bind(false))
+	column.add_child(_resume)
 	_rebuild = BrickButton.new("Rebuild", "14", func() -> void:
 		_show(false)
 		rebuild.emit())
@@ -40,6 +42,8 @@ func _init() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("menu"):
 		_show(not visible)
+	elif visible and event.is_action_pressed("ui_cancel"):
+		_show(false)
 
 
 func _exit_tree() -> void:
@@ -59,3 +63,5 @@ func allow_rebuild(allowed: bool) -> void:
 func _show(is_open: bool) -> void:
 	visible = is_open
 	get_tree().paused = is_open
+	if is_open:
+		_resume.grab_focus()

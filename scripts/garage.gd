@@ -3,7 +3,6 @@ extends Node3D
 ## Where cars are built. Works on one file at a time; the race loads that file.
 ## The camera and keys follow Kerbal Space Program's vehicle assembly building.
 
-const CARS_FOLDER := "user://cars/"
 const EXAMPLES_FOLDER := "res://cars/"
 const SWATCHES: Array[String] = ["4", "25", "14", "2", "1", "15", "71", "0"]
 const ORBIT_PER_PIXEL := 0.008
@@ -28,8 +27,6 @@ const NEAR := 0.05
 const FAR := 300.0
 ## How far the pointer moves, in pixels, before a press counts as a drag.
 const DRAG_DISTANCE := 12.0
-
-const RULES: Array[String] = ["Normal", "Mean"]
 
 ## The car being worked on, kept while racing. Empty until it is first saved.
 static var car_path := ""
@@ -67,10 +64,10 @@ var _driver: SeatedDriver
 
 
 func _ready() -> void:
-	DirAccess.make_dir_recursive_absolute(CARS_FOLDER)
-	if LDrawLibrary.is_installed() and not DriverDesign.player_exists():
-		get_tree().change_scene_to_file.call_deferred("res://scenes/driver_maker.tscn")
+	if SavedGame.folder.is_empty():
+		get_tree().change_scene_to_file.call_deferred("res://scenes/main_menu.tscn")
 		return
+	Music.play_on(get_tree())
 	_build_interface()
 	if car_path.is_empty():
 		_start_new()
@@ -215,7 +212,7 @@ func save() -> bool:
 	if car_name.is_empty():
 		_message.text = "No name"
 		return false
-	var path := CARS_FOLDER + car_name + ".ldr"
+	var path := cars_folder() + car_name + ".ldr"
 	if path != car_path and FileAccess.file_exists(path):
 		_message.text = "Name in use: %s" % car_name
 		return false
@@ -226,6 +223,10 @@ func save() -> bool:
 	car_path = path
 	_message.text = "Saved: %s" % car_name
 	return true
+
+
+static func cars_folder() -> String:
+	return SavedGame.folder + SavedGame.CARS
 
 
 func _race(mode: Main.Mode) -> void:
@@ -269,7 +270,7 @@ func _with_own_driver(parts: Array[CarData.Part]) -> Array[CarData.Part]:
 
 func _unused_name(base: String) -> String:
 	var number := 1
-	while FileAccess.file_exists(CARS_FOLDER + "%s %d.ldr" % [base, number]):
+	while FileAccess.file_exists(cars_folder() + "%s %d.ldr" % [base, number]):
 		number += 1
 	return "%s %d" % [base, number]
 
@@ -531,6 +532,9 @@ func _build_interface() -> void:
 	layer.add_child(bar)
 	_name_box.custom_minimum_size.x = 200
 	_name_box.text_submitted.connect(func(_text: String) -> void: _name_box.release_focus())
+	_add_button(bar, "Menu", func() -> void:
+		if save():
+			get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
 	bar.add_child(_name_box)
 	_add_button(bar, "Save", save)
 	_add_button(bar, "New", func() -> void:
@@ -551,25 +555,16 @@ func _build_interface() -> void:
 	circuits.flat = false
 	circuits.focus_mode = Control.FOCUS_NONE
 	for circuit: String in Track.names():
-		circuits.get_popup().add_item(circuit)
+		var won: int = SavedGame.wins.get(circuit, 0)
+		circuits.get_popup().add_item(circuit if won == 0 else "%s (wins: %d)" % [circuit, won])
 	circuits.get_popup().index_pressed.connect(func(index: int) -> void:
-		Track.use(circuits.get_popup().get_item_text(index))
+		Track.use(Track.names()[index])
 		circuits.text = "Circuit: " + Track.name)
 	bar.add_child(circuits)
 	_add_number_menu(bar, "Rivals", range(1, Racer.GRID.size() + 1), Racer.count,
 			func(number: int) -> void: Racer.count = number)
 	_add_number_menu(bar, "Laps", [1, 3, 5, 10], Main.race_laps,
 			func(number: int) -> void: Main.race_laps = number)
-	var rules := MenuButton.new()
-	rules.flat = false
-	rules.focus_mode = Control.FOCUS_NONE
-	rules.text = RULES[int(Main.is_mean)]
-	for rule in RULES:
-		rules.get_popup().add_item(rule)
-	rules.get_popup().index_pressed.connect(func(index: int) -> void:
-		Main.is_mean = index == 1
-		rules.text = RULES[index])
-	bar.add_child(rules)
 	_add_button(bar, "Race", _race.bind(Main.Mode.RACE))
 	_add_button(bar, "Time trial", _race.bind(Main.Mode.TIME_TRIAL))
 	_add_button(bar, "Test drive", _race.bind(Main.Mode.TEST_DRIVE))
@@ -606,7 +601,7 @@ func _build_interface() -> void:
 	views.add_child(column)
 	_driver_view.name = "Driver"
 	views.add_child(_driver_view)
-	if DriverDesign.player_exists():
+	if LDrawLibrary.is_installed():
 		_show_driver()
 	var colours := HBoxContainer.new()
 	column.add_child(colours)
@@ -731,6 +726,7 @@ func _show_driver() -> void:
 	row.add_child(picture)
 	_add_button(_driver_view, "Change appearance", func() -> void:
 		if save():
+			DriverMaker.is_new = false
 			get_tree().change_scene_to_file("res://scenes/driver_maker.tscn"))
 
 
@@ -747,7 +743,7 @@ func _icon_span(spec: Dictionary) -> float:
 func _list_cars() -> void:
 	var popup := _open_menu.get_popup()
 	popup.clear()
-	for folder: String in [CARS_FOLDER, EXAMPLES_FOLDER]:
+	for folder: String in [cars_folder(), EXAMPLES_FOLDER]:
 		for file in DirAccess.get_files_at(folder):
 			if file.ends_with(".ldr"):
 				popup.add_item(file.get_basename() + (" (example)" if folder == EXAMPLES_FOLDER else ""))

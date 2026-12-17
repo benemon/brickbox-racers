@@ -37,8 +37,10 @@ func _init(title: String, race: Race) -> void:
 		_add_rows(column)
 		_podium = BrickButton.new("Podium", "14", podium.emit)
 		column.add_child(_podium)
-	column.add_child(BrickButton.new("Race again" if race else "Restart", "1", func() -> void:
-		get_tree().reload_current_scene()))
+	var again := BrickButton.new("Race again" if race else "Restart", "1", func() -> void:
+		get_tree().reload_current_scene())
+	column.add_child(again)
+	again.ready.connect(again.grab_focus)
 	column.add_child(BrickButton.new("Garage", "4", func() -> void:
 		get_tree().change_scene_to_file("res://scenes/garage.tscn")))
 

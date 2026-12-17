@@ -1,0 +1,13 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/main_menu.gd" id="menu"]
+[ext_resource type="PackedScene" path="res://scenes/garage_building.tscn" id="building"]
+
+[node name="MainMenu" type="Node3D"]
+script = ExtResource("menu")
+
+[node name="Building" parent="." instance=ExtResource("building")]
+
+[node name="Camera" type="Camera3D" parent="."]
+transform = Transform3D(0.94, 0.05, -0.34, 0, 0.99, 0.15, 0.342, -0.14, 0.93, -7.5, 4.4, 24)
+fov = 50.0

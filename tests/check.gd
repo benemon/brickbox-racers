@@ -5,6 +5,8 @@ extends SceneTree
 const DOOR_LINTEL := 0.1
 ## A rival from tyre to tyre, in metres.
 const CAR_WIDTH := 1.65
+## Where the checks keep their own games, away from the player's.
+const ROOT := "user://check/"
 
 var _failed := false
 
@@ -16,7 +18,12 @@ func _initialize() -> void:
 func _run() -> void:
 	Main.mode = Main.Mode.TIME_TRIAL  # Most checks need an empty track.
 	DriverDesign.player = "check driver.ldr"
+	SavedGame.root = ROOT + "games/"
+	SavedGame.old_root = ROOT + "old/"
+	Settings.path = ROOT + "settings.cfg"
+	_remove(ROOT)
 	await process_frame
+	await _check_saved_games()
 	var bad := LdrLoader.load_car("res://tests/bad_lines.ldr")
 	_check("faulty lines warn and are skipped", bad.parts.size() == 3 and bad.warnings.size() == 4)
 	_check("unknown part warning names ID and line",
@@ -43,6 +50,7 @@ func _run() -> void:
 	await _check_return_to_track()
 	await _check_test_drive()
 	await _check_mean()
+	await _check_controller()
 
 	_check_clipping()
 	await _check_garage()
@@ -59,7 +67,7 @@ func _run() -> void:
 	_check("jet turned round pushes the car backwards", await _jet_speed(PI) < -5.0)
 	_check("one engine keeps the tall car level", await _least_upright(1) > 0.97)
 	_check("four engines lift the tall car's nose", await _least_upright(4) < 0.95)
-	DirAccess.remove_absolute(DriverDesign.FOLDER + DriverDesign.player)
+	_remove(ROOT)
 	quit(1 if _failed else 0)
 
 
@@ -254,12 +262,86 @@ func _check_drivers() -> void:
 			and low.centre_of_gravity.y > without.centre_of_gravity.y and low.engine_power == without.engine_power)
 
 
-## The first start, with a driver of its own so the player's is left alone.
-func _check_driver_maker() -> void:
-	DirAccess.remove_absolute(DriverDesign.FOLDER + DriverDesign.player)
+func _remove(folder: String) -> void:
+	if not DirAccess.dir_exists_absolute(folder):
+		return
+	for name in DirAccess.get_directories_at(folder):
+		_remove(folder + name + "/")
+	for name in DirAccess.get_files_at(folder):
+		DirAccess.remove_absolute(folder + name)
+	DirAccess.remove_absolute(folder)
+
+
+## What was saved before there were games becomes the first one. Leaves a game in play.
+func _check_saved_games() -> void:
+	DirAccess.make_dir_recursive_absolute(SavedGame.old_root + "drivers")
+	DirAccess.make_dir_recursive_absolute(SavedGame.old_root + "cars")
+	var look := DriverDesign.read("stunt.ldr")
+	look.name = "Old"
+	FileAccess.open(SavedGame.old_root + "drivers/" + DriverDesign.player, FileAccess.WRITE).store_string(look.text())
+	DirAccess.copy_absolute("res://cars/low_light.ldr", SavedGame.old_root + "cars/car 1.ldr")
+	FileAccess.open(SavedGame.old_root + "best_laps.cfg", FileAccess.WRITE).store_string("[Top Tier]\n\n\"car 1\"=50.0\n")
 	change_scene_to_file("res://scenes/garage.tscn")
+	await _wait(0.2)
+	_check("the game opens on the menu", current_scene is MainMenu)
+	var old := SavedGame.all()
+	_check("what was saved before becomes the first game", old.size() == 1
+			and SavedGame.describe(old[0]).driver.name == "Old" and SavedGame.describe(old[0]).cars == 1
+			and not SavedGame.describe(old[0]).is_mean and FileAccess.file_exists(old[0] + SavedGame.BEST_LAPS))
+	_check("and stays where it was", FileAccess.file_exists(SavedGame.old_root + "cars/car 1.ldr"))
+	SavedGame.import_old()
+	_check("but only once", SavedGame.all().size() == 1)
+
+	look.name = "Check"
+	MainMenu.new_driver = look
+	change_scene_to_file("res://scenes/main_menu.tscn")
 	await _wait(0.1)
-	_check("the first start makes a driver", current_scene is DriverMaker)
+	_menu_button(current_scene, "Mean").pressed.emit()
+	await _wait(0.2)
+	var mine := SavedGame.folder
+	_check("a new game has its rules and goes to the garage", current_scene is Garage and SavedGame.is_mean
+			and SavedGame.all().size() == 2 and mine != old[0])
+	_check("a new game has no cars or wins", DirAccess.get_files_at(Garage.cars_folder()).is_empty()
+			and SavedGame.wins.is_empty())
+	SavedGame.add_win("Top Tier")
+	SavedGame.add_win("Top Tier")
+	var mine_seen := LDrawLibrary.mesh(DriverDesign.player)
+	SavedGame.use(old[0])
+	_check("each game draws its own driver", not LDrawLibrary.is_installed()
+			or LDrawLibrary.mesh(DriverDesign.player) != mine_seen)
+	_check("each game has its own rules and wins", not SavedGame.is_mean and SavedGame.wins.is_empty()
+			and DriverDesign.read(DriverDesign.player).name == "Old")
+	_check("the last game played comes first", SavedGame.all()[0] == old[0])
+	SavedGame.use(mine)
+	_check("wins are kept", SavedGame.wins == {"Top Tier": 2} and SavedGame.is_mean)
+	change_scene_to_file("res://scenes/main_menu.tscn")
+	await _wait(0.1)
+	_check("the menu's captions fit their bricks", current_scene.find_children("*", "BrickButton", true, false).size() == 6)
+	current_scene.show_games()
+	var shown := current_scene.find_children("*", "Button", true, false).filter(
+			func(button: Button) -> bool: return button.text.begins_with("Check"))
+	_check("the list shows each game", shown.size() == 1 and shown[0].text == "Check\nMean\nWins: 2\nCars: 0")
+	current_scene.show_settings()
+	var tune := Music.player
+	_check("the menu plays its tune", tune != null and tune.playing)
+	_menu_button(current_scene, "Music off").pressed.emit()
+	_check("music can be turned off", not tune.playing)
+	Settings.has_music = true
+	Settings.restore(root)
+	_check("settings are kept", not Settings.has_music)
+	_menu_button(current_scene, "Music on").pressed.emit()
+	_check("and on again", tune.playing)
+	SavedGame.is_mean = false
+	SavedGame.wins = {}
+
+
+## A new driver, then changes to one.
+func _check_driver_maker() -> void:
+	change_scene_to_file("res://scenes/main_menu.tscn")
+	await _wait(0.1)
+	_menu_button(current_scene, "New game").pressed.emit()
+	await _wait(0.1)
+	_check("a new game starts with making a driver", current_scene is DriverMaker)
 	if not current_scene is DriverMaker:
 		return
 	var maker: DriverMaker = current_scene
@@ -277,7 +359,7 @@ func _check_driver_maker() -> void:
 	_check("dragging turns the view of the driver", absf(maker._camera.global_position.x) > 1.0)
 	maker._name_box.text = " "
 	maker.finish()
-	_check("a driver needs a name", not DriverDesign.player_exists() and maker._message.text == "No name")
+	_check("a driver needs a name", MainMenu.new_driver == null and maker._message.text == "No name")
 	var options: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DriverMaker.OPTIONS_PATH))
 	maker.choose("Hair", options.Hair[1])
 	maker.recolour("Head", "5")
@@ -306,10 +388,14 @@ func _check_driver_maker() -> void:
 	maker._name_box.text = "Check"
 	maker.finish()
 	await _wait(0.1)
-	_check("a finished driver goes to the garage", current_scene is Garage)
+	_check("a finished driver goes on to the rules", current_scene is MainMenu)
+	_menu_button(current_scene, "Normal").pressed.emit()
+	await _wait(0.1)
+	_check("then to the garage", current_scene is Garage and not SavedGame.is_mean)
 	var saved := DriverDesign.read(DriverDesign.player)
 	_check("the driver is kept", saved.name == "Check"
 			and saved.part_of("Head")[0] == "30124b" and saved.part_of("Body")[0] == "973p1h")
+	DriverMaker.is_new = false
 	change_scene_to_file("res://scenes/driver_maker.tscn")
 	await _wait(0.1)
 	_check("changing a driver starts from how they are",
@@ -456,7 +542,7 @@ func _check_driven_lap() -> void:
 				world.laps.last > 15.0 and world.laps.last < seconds and car.data == whole)
 		print("%s: %s" % [circuit, world._lap_text(world.laps.last)])
 		var saved := ConfigFile.new()
-		saved.load(world.BEST_LAPS)
+		saved.load(SavedGame.folder + SavedGame.BEST_LAPS)
 		_check("best lap of %s is saved under the car's name" % circuit,
 				is_equal_approx(saved.get_value(circuit, "check car", 0.0), world.laps.last))
 		_forget_best_lap(circuit)
@@ -521,6 +607,7 @@ func _check_race() -> void:
 		seconds += 1.0 / 60.0
 	await process_frame
 	var shown := world._results._rows.get_children().map(func(cell: Label) -> String: return cell.text)
+	_check("only finishing first counts as a win", SavedGame.wins == ({Track.name: 1} if place == 0 else {}))
 	_check("everyone gets a time %s" % [shown], shown.size() == 16 and "still racing" not in shown and "" not in shown)
 	_forget_best_lap(Track.name)
 	world.free()
@@ -562,10 +649,10 @@ func _check_race() -> void:
 
 func _forget_best_lap(circuit: String) -> void:
 	var saved := ConfigFile.new()
-	saved.load(Main.BEST_LAPS)
+	saved.load(SavedGame.folder + SavedGame.BEST_LAPS)
 	if saved.has_section_key(circuit, "check car"):
 		saved.erase_section_key(circuit, "check car")
-		saved.save(Main.BEST_LAPS)
+		saved.save(SavedGame.folder + SavedGame.BEST_LAPS)
 
 
 ## The rivals race alone, with the player's car out of the way.
@@ -665,9 +752,10 @@ func _check_brick_buttons() -> void:
 	for caption: String in ["Resume", "Rebuild", "Restart", "Garage", "Podium", "Race again"]:
 		var made_of := Array(BrickButton._bricks(caption, "4").split("\n", false)).map(
 				func(line: String) -> String: return line.get_slice(" ", 14).trim_suffix(".dat"))
-		var letters := made_of.slice(2).map(func(id: String) -> String: return LDrawLibrary.text(id + ".dat").get_slice("\"", 1))
-		_check("the %s button is spelt in library tiles %s" % [caption, letters],
-				"".join(letters) == caption.to_upper().replace(" ", "") and caption.length() <= BrickButton.STUDS - 2)
+		var letters := made_of.slice(2).map(func(id: String) -> String:
+			return " " if id == BrickButton.BLANK else LDrawLibrary.text(id + ".dat").get_slice("\"", 1))
+		_check("the %s button is spelt in library tiles" % caption,
+				"".join(letters) == caption.to_upper() and caption.length() <= BrickButton.STUDS - 1)
 
 
 func _check_spectators() -> void:
@@ -879,17 +967,74 @@ func _check_breaking() -> void:
 			fast.x > quick.x and fast.y > quick.y and quick.y > 0)
 
 
+## Drives and works the menu as a controller would. The engine sees the same events.
+func _check_controller() -> void:
+	Garage.car_path = "res://cars/low_light.ldr"
+	Main.mode = Main.Mode.TEST_DRIVE
+	var world: Main = load("res://scenes/main.tscn").instantiate()
+	root.add_child(world)
+	await _wait(0.5)
+	_move_stick(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	await _wait(2.0)
+	_check("the right trigger accelerates", world.car.forward_speed() > 3.0)
+	var heading := world.car.global_basis.z
+	_move_stick(JOY_AXIS_LEFT_X, -0.6)
+	await _wait(0.5)
+	var part_way := world.car.steering
+	_move_stick(JOY_AXIS_LEFT_X, -1.0)
+	await _wait(0.5)
+	_check("the stick steers left, and further if pushed further", heading.cross(world.car.global_basis.z).y > 0.0
+			and part_way > 0.02 and world.car.steering > part_way * 1.2)
+	_move_stick(JOY_AXIS_LEFT_X, 0.0)
+	_move_stick(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	_move_stick(JOY_AXIS_TRIGGER_LEFT, 1.0)
+	var speed := world.car.forward_speed()
+	await _wait(0.5)
+	_check("the left trigger brakes", world.car.forward_speed() < speed - 1.0)
+	_move_stick(JOY_AXIS_TRIGGER_LEFT, 0.0)
+	await _push(JOY_BUTTON_START)
+	_check("the menu button stops the game", paused and root.gui_get_focus_owner().name == "Resume")
+	await _push(JOY_BUTTON_DPAD_DOWN)
+	_check("the D-pad moves down the menu", root.gui_get_focus_owner().name == "Rebuild")
+	await _push(JOY_BUTTON_A)
+	_check("A presses a button", not paused and world.car.forward_speed() < 0.5)
+	await _push(JOY_BUTTON_START)
+	await _push(JOY_BUTTON_B)
+	_check("B closes the menu", not paused)
+	world.free()
+	Main.mode = Main.Mode.TIME_TRIAL
+	await process_frame
+
+
+func _move_stick(axis: JoyAxis, to: float) -> void:
+	var event := InputEventJoypadMotion.new()
+	event.axis = axis
+	event.axis_value = to
+	Input.parse_input_event(event)
+
+
+func _push(button: JoyButton) -> void:
+	for is_down: bool in [true, false]:
+		var event := InputEventJoypadButton.new()
+		event.button_index = button
+		event.pressed = is_down
+		Input.parse_input_event(event)
+		await process_frame
+		await process_frame
+
+
 ## Under Mean rules a wreck is out, and damage stays.
 func _check_mean() -> void:
 	if not LDrawLibrary.is_installed():
 		return
 	Garage.car_path = "res://cars/low_light.ldr"
-	Main.is_mean = true
+	SavedGame.is_mean = true
 	Main.mode = Main.Mode.RACE
 	Main.race_laps = 1
 	var world: Main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(world)
 	var race := world.race
+	var wins := SavedGame.wins.duplicate()
 	_check("Mean leaves Rebuild out of the menu", not _menu_button(world._menu, "Rebuild").visible)
 	await _wait(Race.SECONDS_TO_GO + 2.0)
 	var rival := race.racers[1]
@@ -911,6 +1056,7 @@ func _check_mean() -> void:
 	await _wait(Main.SECONDS_TO_PODIUM + 0.2)
 	_check("the camera goes on with the leader", world._camera.target == race.order()[0] and world._camera.target != car)
 	_check("a wreck stays wrecked", car.is_wrecked())
+	_check("a wreck is not a win", SavedGame.wins == wins)
 	var seconds := 0.0
 	while race.times.size() < 2 and seconds < 120.0:
 		await physics_frame
@@ -948,7 +1094,7 @@ func _check_mean() -> void:
 	_check("a test drive still rebuilds the car", not world.car.is_wrecked() and world._results == null
 			and _menu_button(world._menu, "Rebuild").visible)
 	world.free()
-	Main.is_mean = false
+	SavedGame.is_mean = false
 	Main.race_laps = 3
 	Main.mode = Main.Mode.TIME_TRIAL
 	await process_frame
@@ -1127,7 +1273,7 @@ func _finds_spot(placed: String, held: String) -> bool:
 func _check_garage() -> void:
 	if not LDrawLibrary.is_installed():
 		return
-	var path := Garage.CARS_FOLDER + "check car.ldr"
+	var path := Garage.cars_folder() + "check car.ldr"
 	DirAccess.remove_absolute(path)
 	Garage.car_path = ""
 	root.size = Vector2i(1280, 720)
@@ -1148,11 +1294,6 @@ func _check_garage() -> void:
 	rivals.index_pressed.emit(1)
 	_check("garage sets how many rivals race", Racer.count == 2 and rivals.item_count == Racer.GRID.size())
 	rivals.index_pressed.emit(2)
-	var rules := garage.find_children("*", "MenuButton", true, false).filter(
-			func(menu: MenuButton) -> bool: return menu.text == "Normal")
-	rules[0].get_popup().index_pressed.emit(1)
-	_check("garage sets the rules", Main.is_mean and rules[0].text == "Mean")
-	rules[0].get_popup().index_pressed.emit(0)
 	_check("garage has a button to change the driver's appearance", garage.find_children("*", "Button", true, false).any(
 			func(button: Button) -> bool: return button.text == "Change appearance"))
 	for kind: String in ["pin", "mount", "fits"]:

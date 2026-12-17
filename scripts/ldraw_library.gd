@@ -171,7 +171,7 @@ static func _add(to: Model, code: String, triangles: PackedVector3Array) -> void
 
 
 static func text(file: String) -> String:
-	for folder: String in [ROOT + "parts/", ROOT + "p/", DRIVERS, DriverDesign.FOLDER, Circuit.FOLDER]:
+	for folder: String in [ROOT + "parts/", ROOT + "p/", DRIVERS, SavedGame.folder, Circuit.FOLDER]:
 		if FileAccess.file_exists(folder + file):
 			return FileAccess.get_file_as_string(folder + file)
 	return ""
