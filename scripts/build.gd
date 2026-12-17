@@ -35,11 +35,11 @@ static func clips(part: CarData.Part) -> Clips:
 	elif spec.role == "tyre":
 		for wheel: String in spec.fits:
 			found.takes[wheel] = [Transform3D.IDENTITY]
-	elif spec.role == "driver":
+	elif spec.role != "driver":
+		_find_studs(part, found)
+	if spec.has("sockets"):
 		found.takes["stud"] = spec.sockets.map(func(at: Array) -> Transform3D:
 			return Transform3D(Basis.IDENTITY, Vector3(at[0], at[1], at[2])))
-	else:
-		_find_studs(part, found)
 	if spec.has("pin"):
 		found.gives[spec.pin] = spec.pins.map(func(pin: Array) -> Transform3D:
 			# A wheel's outer face is its -Z side, so turn that away from the part.

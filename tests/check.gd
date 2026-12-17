@@ -774,7 +774,7 @@ func _check_bystanders() -> void:
 	Track.use(Track.names()[0])
 
 
-## Minifigures set the scale: each building has a door they can walk through, and
+## Minifigures set the scale: trees are several times their height, and each building has a door they can walk through, and
 ## storeys taller than they are. Each is one piece until a car hits it.
 func _check_buildings() -> void:
 	var tallest := 0.0
@@ -782,6 +782,13 @@ func _check_buildings() -> void:
 		tallest = maxf(tallest, LDrawLibrary.mesh_from(DriverDesign.read(file).standing()).get_aabb().size.y)
 	for file in DirAccess.get_files_at(Circuit.FOLDER):
 		var kind := file.get_slice("_", 0).get_basename()
+		if kind in ["tree", "pine"]:
+			var tree := Structure.new(LdrLoader.read(Circuit.FOLDER + file).parts)
+			var top := 0.0
+			for part in tree.parts:
+				top = maxf(top, (part.transform * LDrawLibrary.mesh(part.id).get_aabb()).end.y)
+			_check("%s (%.1f m) is one piece, three to five figures tall" % [file, top], tree.pieces().size() == 1
+					and top > tallest * 3.0 and top < tallest * 5.0)
 		if kind not in ["building", "shed", "hangar", "studio"]:
 			continue
 		var whole := Structure.new(LdrLoader.read(Circuit.FOLDER + file).parts)
