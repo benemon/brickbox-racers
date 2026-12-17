@@ -7,6 +7,11 @@ extends VehicleBody3D
 const MAX_STEER := 0.5
 const STEER_AT_SPEED := 0.12
 const FAST := 20.0
+## The pitch of the road noise when nearly stopped, and when fast.
+const ROAD_PITCH := Vector2(0.6, 1.4)
+## How far it carries at full volume, in metres, and how fast its volume changes.
+const ROAD_CARRIES := 6.0
+const ROAD_FADE := 6.0
 const STEER_RATE := 1.6
 const THROTTLE_RATE := 2.5
 ## Below this speed engine force is constant, as power / speed would be infinite.
@@ -31,6 +36,8 @@ var structure: Structure
 var shape_parts: Array[CarData.Part] = []
 ## Holds the pieces that have come off. Not a Node3D, so they do not move with the car.
 var lost := Node.new()
+## The wheels on the road. It plays all the time, at no volume when they are not rolling.
+var road := AudioStreamPlayer3D.new()
 ## Whether putting the car back leaves it as it is, rather than whole.
 var keeps_damage := false
 ## The car as it was built in the garage.
@@ -54,13 +61,18 @@ func _init(car_data: CarData) -> void:
 	linear_damp = DRAG
 	can_sleep = false
 	add_child(lost)
+	road.stream = Sounds.stream("road").get_stream(0)
+	road.unit_size = ROAD_CARRIES
+	road.max_distance = ROAD_CARRIES * 12.0
+	road.volume_linear = 0.0
+	add_child(road)
 	build(_whole, _whole_structure)
 
 
 ## Makes the car out of these parts, leaving the rest of the world where it was.
 func build(car_data: CarData, its_structure: Structure) -> void:
 	for child in get_children():
-		if child != lost:
+		if child != lost and child != road:
 			remove_child(child)
 			child.queue_free()
 	if data and is_inside_tree():
@@ -120,8 +132,14 @@ func forward_speed() -> float:
 	return linear_velocity.dot(global_basis.z)
 
 
+func _ready() -> void:
+	# From a different place for each car, or a grid of them would sound like one.
+	road.play(randf() * road.stream.get_length())
+
+
 func _physics_process(delta: float) -> void:
 	_apply_tyres()
+	_sound_road(delta)
 	_drive(delta)
 	_recover_if_tipped(delta)
 
@@ -136,6 +154,17 @@ func _apply_tyres() -> void:
 			resistance += wheel.rolling_resistance / _wheels.size()
 	# Fades out below 1 m/s so it cannot push a stopped car backwards.
 	apply_central_force(-linear_velocity.limit_length(1.0) * resistance * mass * get_gravity().length())
+
+
+func _sound_road(delta: float) -> void:
+	var rolling := 0.0
+	for node in _wheels:
+		if node.is_in_contact():
+			rolling += 1.0 / _wheels.size()
+	var pace := minf(linear_velocity.length() / FAST, 1.0)
+	road.pitch_scale = lerpf(ROAD_PITCH.x, ROAD_PITCH.y, pace)
+	road.volume_linear = move_toward(road.volume_linear,
+			rolling * pace * db_to_linear(Sounds.VOLUMES["road"]), ROAD_FADE * delta)
 
 
 ## The pedal, with less than nothing for the brake, and the steering, with left as
@@ -188,12 +217,17 @@ func _recover_if_tipped(delta: float) -> void:
 		place(global_position, global_basis.z)
 
 
-## Stands the car still and upright on the ground at a position, facing a heading.
-func place(where: Vector3, heading: Vector3) -> void:
-	if data != _whole and not keeps_damage:
+## Puts back every part that has come off.
+func repair() -> void:
+	if data != _whole:
 		build(_whole, _whole_structure)
 		for piece in lost.get_children():
 			piece.queue_free()
+
+
+## Stands the car still and upright on the ground at a position, facing a heading. Its
+## damage stays.
+func place(where: Vector3, heading: Vector3) -> void:
 	var yaw := atan2(heading.x, heading.z)
 	global_transform = Transform3D(Basis(Vector3.UP, yaw),
 			Vector3(where.x, ride_height() + 0.1, where.z))

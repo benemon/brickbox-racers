@@ -67,6 +67,17 @@ static func add_win(circuit: String) -> void:
 	_save()
 
 
+## Keeps a car's best laps when its name changes.
+static func move_laps(from: String, to: String) -> void:
+	var laps := ConfigFile.new()
+	laps.load(folder + BEST_LAPS)
+	for circuit in laps.get_sections():
+		if laps.has_section_key(circuit, from):
+			laps.set_value(circuit, to, laps.get_value(circuit, from))
+			laps.erase_section_key(circuit, from)
+	laps.save(folder + BEST_LAPS)
+
+
 ## Puts a game in the system's bin, so that it can be got back.
 static func delete(game: String) -> Error:
 	if game == folder:

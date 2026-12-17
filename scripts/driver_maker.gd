@@ -184,7 +184,9 @@ func _add_pictures(tab: VBoxContainer) -> GridContainer:
 	tab.add_child(scroll)
 	var pictures := GridContainer.new()
 	pictures.columns = 4
-	scroll.add_child(pictures)
+	var plate := Plate.new()
+	scroll.add_child(plate)
+	plate.add_child(pictures)
 	return pictures
 
 

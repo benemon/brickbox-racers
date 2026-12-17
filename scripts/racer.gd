@@ -100,6 +100,8 @@ func _rejoin() -> void:
 	while cars.any(is_taken):
 		along += 1.0
 	var spot := Track.at(along, lane)
+	if is_wrecked():
+		repair()
 	place(spot.origin, spot.basis.z)
 
 

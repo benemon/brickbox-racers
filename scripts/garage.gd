@@ -3,7 +3,7 @@ extends Node3D
 ## Where cars are built. Works on one file at a time; the race loads that file.
 ## The camera and keys follow Kerbal Space Program's vehicle assembly building.
 
-const EXAMPLES_FOLDER := "res://cars/"
+const STOCK_FOLDER := "res://cars/"
 const SWATCHES: Array[String] = ["4", "25", "14", "2", "1", "15", "71", "0"]
 const ORBIT_PER_PIXEL := 0.008
 const RISE_PER_SWIPE := 0.06
@@ -55,9 +55,8 @@ var _left_turns := false
 var _name_box := LineEdit.new()
 var _message := Label.new()
 var _report := Label.new()
-var _open_menu := MenuButton.new()
 var _tray := PanelContainer.new()
-var _driver_view := VBoxContainer.new()
+var _driver_view := Plate.new()
 ## The driver in the car, or null.
 var _driver: SeatedDriver
 
@@ -73,7 +72,7 @@ func _ready() -> void:
 	if car_path.is_empty():
 		_start_new()
 	else:
-		_open(car_path)
+		open(car_path)
 	if not LDrawLibrary.is_installed():
 		_message.text = "LDraw library missing. See README.md."
 
@@ -165,6 +164,7 @@ func click() -> void:
 		if not _held_is_from_car:
 			_history.append(build.parts.duplicate())
 		build.parts.append_array(Build.moved(held, _spot))
+		Sounds.play(self, "attach")
 		_show_placed()
 		_drop()
 
@@ -175,6 +175,7 @@ func _pick_up(part: CarData.Part) -> void:
 	held.erase(part)
 	held.push_front(part)
 	_held_is_from_car = true
+	Sounds.play(self, "detach")
 	_show_placed()
 	_show_held()
 
@@ -246,14 +247,44 @@ func _start_new() -> void:
 	_set_parts([])
 
 
-func _open(path: String) -> void:
+func open(path: String) -> void:
 	car_path = path
 	_name_box.text = path.get_file().get_basename()
-	if path.begins_with(EXAMPLES_FOLDER):
+	if path.begins_with(STOCK_FOLDER):
 		# Work on a copy, under a new name.
 		car_path = ""
 		_name_box.text = _unused_name(_name_box.text)
 	_set_parts(_with_own_driver(LdrLoader.load_car(path).parts))
+
+
+func rename_car(path: String, to: String) -> void:
+	var old := path.get_file().get_basename()
+	var new := to.strip_edges().validate_filename()
+	if new.is_empty() or new == old:
+		return
+	var new_path := cars_folder() + new + ".ldr"
+	# Files are not told apart by capitals on a Mac.
+	if FileAccess.file_exists(new_path) and new.to_lower() != old.to_lower():
+		_message.text = "Name in use: %s" % new
+		return
+	var error := DirAccess.rename_absolute(path, new_path)
+	if error != OK:
+		_message.text = "Not renamed: %s" % error_string(error)
+		return
+	SavedGame.move_laps(old, new)
+	if path == car_path:
+		car_path = new_path
+		_name_box.text = new
+
+
+## Puts a car in the system's bin, so that it can be got back. If it is the one in the
+## garage, that is cleared too, or leaving would save it again.
+func delete_car(path: String) -> void:
+	var error := OS.move_to_trash(ProjectSettings.globalize_path(path))
+	if error != OK:
+		_message.text = "Not deleted: %s" % error_string(error)
+	elif path == car_path:
+		_start_new()
 
 
 ## The player drives every car they open, in place of whoever was in it.
@@ -337,12 +368,14 @@ func _aim() -> void:
 	if _driver:
 		_driver.watching = null
 	if held.is_empty():
+		_meet_car(build.parts)
 		return
 	var target := _under_pointer()
 	if target[0] == null:
 		target = _under_pointer(Build.REACH / 2.0)
 	if build.parts.is_empty():
 		_spot = Transform3D(Basis.IDENTITY, -held[0].placement.origin)
+		_spot.origin.y -= _underside(Build.moved(held, _spot))
 	elif target[0] == null:
 		_spot = null
 	else:
@@ -352,7 +385,9 @@ func _aim() -> void:
 	var move: Transform3D
 	if _spot != null:
 		move = _spot
+		_meet_car(build.parts + Build.moved(held, _spot))
 	else:
+		_meet_car(build.parts)
 		move = Transform3D(Basis.IDENTITY, target[1] - Build.bounds(held[0]).get_center())
 	$Held.transform = LdrLoader.TO_GODOT * move * LdrLoader.TO_GODOT.affine_inverse()
 	if _driver:
@@ -388,19 +423,26 @@ func _show_placed() -> void:
 	var box := _car_bounds()
 	$Building.position.y = -maxf(FLOOR, box.end.y + LIFT_LEAST) * LdrLoader.METRES_PER_LDU
 	$Building/Crowd.car_grew(LdrLoader.TO_GODOT * box)
-	$Lift.position.y = -_underside() * LdrLoader.METRES_PER_LDU
+	_meet_car(build.parts)
 	_show_report()
 
 
+func _meet_car(parts: Array[CarData.Part]) -> void:
+	$Lift.position.y = -_underside(parts) * LdrLoader.METRES_PER_LDU
+
+
 ## Where the lift meets the car, in LDU: the lowest part above the lift.
-func _underside() -> float:
+static func _underside(parts: Array[CarData.Part]) -> float:
 	var lift := AABB(Vector3(-20, -10000, -20), Vector3(40, 20000, 40))
 	var lowest := -INF
-	for part in build.parts:
+	for part in parts:
 		for box in Build.solids(part):
 			if box.intersects(lift):
 				lowest = maxf(lowest, box.end.y)
-	return lowest if lowest > -INF else _car_bounds().end.y
+	if lowest == -INF:
+		for part in parts:
+			lowest = maxf(lowest, Build.bounds(part).end.y)
+	return lowest if lowest > -INF else 0.0
 
 
 ## In LDU.
@@ -546,15 +588,6 @@ func _build_interface() -> void:
 	_add_button(bar, "New", func() -> void:
 		if save():
 			_start_new())
-	_open_menu.text = "Open"
-	_open_menu.flat = false
-	_open_menu.focus_mode = Control.FOCUS_NONE
-	_open_menu.about_to_popup.connect(_list_cars)
-	_open_menu.get_popup().index_pressed.connect(func(index: int) -> void:
-		var path: String = _open_menu.get_popup().get_item_metadata(index)
-		if save():
-			_open(path))
-	bar.add_child(_open_menu)
 	_add_button(bar, "Undo", undo)
 	var circuits := MenuButton.new()
 	circuits.text = "Track: " + Track.chosen
@@ -605,6 +638,7 @@ func _build_interface() -> void:
 	var column := VBoxContainer.new()
 	column.name = "Parts"
 	views.add_child(column)
+	views.add_child(CarList.new(self))
 	_driver_view.name = "Driver"
 	views.add_child(_driver_view)
 	if LDrawLibrary.is_installed():
@@ -617,6 +651,7 @@ func _build_interface() -> void:
 		swatch.set_pressed_no_signal(code == _colour)
 		colours.add_child(swatch)
 	var tabs := TabContainer.new()
+	tabs.tab_clicked.connect(func(_tab: int) -> void: Sounds.play(self, "rummage"))
 	tabs.clip_tabs = false
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	tabs.tab_focus_mode = Control.FOCUS_NONE
@@ -632,24 +667,19 @@ func _build_interface() -> void:
 
 ## The row for one size of part, in its group's tab. Adds either if it is new.
 func _tray_row(tabs: TabContainer, group: String, size: String) -> HFlowContainer:
-	var rows: VBoxContainer = tabs.get_node_or_null(group + "/Rows")
+	var rows: Plate = tabs.get_node_or_null(group + "/Rows")
 	if rows == null:
 		var scroll := ScrollContainer.new()
 		scroll.name = group
 		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 		tabs.add_child(scroll)
-		rows = VBoxContainer.new()
+		rows = Plate.new()
 		rows.name = "Rows"
-		rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		scroll.add_child(rows)
 	var row: HFlowContainer = rows.get_node_or_null("Row " + size)
 	if row == null:
-		if rows.get_child_count() > 0:
-			rows.add_child(HSeparator.new())
 		if not size.is_empty():
-			var heading := Label.new()
-			heading.text = size
-			rows.add_child(heading)
+			rows.add_heading(size)
 		row = HFlowContainer.new()
 		row.name = "Row " + size
 		rows.add_child(row)
@@ -678,26 +708,41 @@ static func make_swatch(code: String, action: Callable, group: ButtonGroup) -> B
 	return swatch
 
 
-## Light buttons, so black tyres show up.
+## Buttons like smooth tiles. They are light, so black tyres show up.
 static func tray_theme() -> Theme:
 	var result := Theme.new()
 	result.default_font_size = TRAY_FONT_SIZE
 	for state: String in ["normal", "hover", "pressed"]:
 		var box := StyleBoxFlat.new()
 		box.bg_color = Color(0.78, 0.84, 0.9) if state == "normal" else Color(0.93, 0.96, 1.0)
-		box.set_corner_radius_all(4)
+		box.set_corner_radius_all(3)
+		box.border_color = box.bg_color.darkened(0.25)
+		box.border_width_bottom = 3
+		box.shadow_color = Color(0, 0, 0, 0.35)
+		box.shadow_size = 2
+		box.shadow_offset = Vector2(1, 2)
 		box.set_content_margin_all(4)
 		result.set_stylebox(state, "Button", box)
 		result.set_color("font_%scolor" % ("" if state == "normal" else state + "_"), "Button",
 				Color(0.1, 0.15, 0.25))
+	result.set_color("font_focus_color", "Button", Color(0.1, 0.15, 0.25))
+	var disabled: StyleBoxFlat = result.get_stylebox("normal", "Button").duplicate()
+	disabled.bg_color = Color(0.45, 0.48, 0.52)
+	disabled.border_color = disabled.bg_color.darkened(0.25)
+	result.set_stylebox("disabled", "Button", disabled)
 	result.set_stylebox("normal", "LineEdit", result.get_stylebox("normal", "Button"))
 	result.set_color("font_color", "LineEdit", Color(0.1, 0.15, 0.25))
 	result.set_color("caret_color", "LineEdit", Color(0.1, 0.15, 0.25))
+	result.set_color("font_placeholder_color", "LineEdit", Color(0.1, 0.15, 0.25, 0.6))
 	var behind := StyleBoxFlat.new()
 	behind.bg_color = Color(0.2, 0.22, 0.24)
-	for type: String in ["PanelContainer", "TabContainer"]:
-		result.set_stylebox("panel", type, behind)
-	result.set_stylebox("tabbar_background", "TabContainer", behind)
+	result.set_stylebox("panel", "PanelContainer", behind)
+	result.set_stylebox("panel", "TabContainer", StyleBoxEmpty.new())
+	for state: String in ["selected", "unselected", "hovered"]:
+		var tab: StyleBoxFlat = ThemeDB.get_default_theme().get_stylebox("tab_" + state, "TabContainer").duplicate()
+		tab.bg_color = Color(0.78, 0.84, 0.9) if state == "selected" else Color(0.2, 0.22, 0.24)
+		result.set_stylebox("tab_" + state, "TabContainer", tab)
+	result.set_color("font_selected_color", "TabContainer", Color(0.1, 0.15, 0.25))
 	return result
 
 
@@ -714,12 +759,13 @@ func _add_number_menu(to: Control, title: String, numbers: Array, now: int, choo
 	to.add_child(menu)
 
 
-func _add_button(to: Control, text: String, action: Callable) -> void:
+func _add_button(to: Control, text: String, action: Callable) -> Button:
 	var button := Button.new()
 	button.text = text
 	button.focus_mode = Control.FOCUS_NONE
 	button.pressed.connect(action)
 	to.add_child(button)
+	return button
 
 
 func _add_tray_part(tray: Control, id: String) -> void:
@@ -742,13 +788,15 @@ func _show_driver() -> void:
 	var row := HBoxContainer.new()
 	_driver_view.add_child(row)
 	var picture := PictureButton.of_text(driver.name, driver.standing())
-	picture.custom_minimum_size *= 2.0
+	picture.custom_minimum_size = Plate.tile_size(8, 8)
 	picture.button_down.connect(take.bind(DriverDesign.player))
 	row.add_child(picture)
-	_add_button(_driver_view, "Change appearance", func() -> void:
+	var change := _add_button(_driver_view, "Change appearance", func() -> void:
 		if save():
 			DriverMaker.is_new = false
 			get_tree().change_scene_to_file("res://scenes/driver_maker.tscn"))
+	change.custom_minimum_size = Plate.tile_size(8, 2)
+	change.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 
 
 ## How much a tray picture shows, in LDU. Wheels share one scale, and so do tyres,
@@ -759,13 +807,3 @@ func _icon_span(spec: Dictionary) -> float:
 		if other == spec or (spec.role in ["wheel", "tyre"] and other.role == spec.role):
 			span = maxf(span, Vector3(other.size[0], other.size[1], other.size[2]).length() * 0.95)
 	return span
-
-
-func _list_cars() -> void:
-	var popup := _open_menu.get_popup()
-	popup.clear()
-	for folder: String in [cars_folder(), EXAMPLES_FOLDER]:
-		for file in DirAccess.get_files_at(folder):
-			if file.ends_with(".ldr"):
-				popup.add_item(file.get_basename() + (" (example)" if folder == EXAMPLES_FOLDER else ""))
-				popup.set_item_metadata(popup.item_count - 1, folder + file)

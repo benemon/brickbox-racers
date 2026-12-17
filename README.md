@@ -29,6 +29,10 @@ A car needs a seat to race. Drag the driver from the Driver tab to choose a seat
 or press Race and they take the first free one. Change appearance goes back to the
 driver's look.
 
+The Cars tab shows the saved cars and five ready-made ones. Double-click one to load it,
+or click its name to change it; the buttons at the bottom do the same, and delete. A
+ready-made car opens as a copy. They are LDraw files in `cars/`.
+
 The people in the background are the ready-made drivers. They keep out of the way.
 
 The garage is an LDraw model too, `scenery/garage.ldr`, so it can be changed in any
@@ -48,11 +52,12 @@ big number is your place. The first three home stand on the podium. A time trial
 no rivals and no end. A test drive has no clock, and the car can go anywhere; it shows
 the top speed and the best time from standing to 50 km/h. A lap counts if the car keeps
 to the track all the way round. Each car's best lap on each circuit is kept under its
-name. After 5 seconds off the track, the car is put back where it left.
+name. After 5 seconds off the track, or if it tips over, the car is put back with its
+damage. The Rebuild button repairs it.
 
 Cars and scenery are bricks held together by their studs, so a hard enough hit breaks
 them. Speed, weight, where the hit lands and how many studs hold each part all count.
-A car that loses its driver, all its wheels or all its power is rebuilt on the track
+Hits below 16 km/h do no damage. A car that loses its driver, all its wheels or all its power is rebuilt on the track
 after 3 seconds, or is out if the rules are Mean. Under Mean, damage lasts until the
 race restarts, and a rival that cannot move for 10 seconds is out too. Smashed scenery stays smashed until the race restarts. The saved car
 never changes. `STUD_HOLD` in `scripts/structure.gd` sets how strong a stud is.
@@ -101,6 +106,12 @@ godot --headless --fixed-fps 60 --path . --script tests/check.gd
 
 Part models come from the [LDraw parts library](https://www.ldraw.org), by the
 LDraw community, licensed under CC BY 4.0. See `ldraw/CAreadme.txt`.
+
+The sounds in `sounds/` are cut from public domain (CC0) recordings on
+[Freesound](https://freesound.org), by _lourii (491745), 18hiltc (203939), c_sander (721040, 721043),
+cribbler (376500), flashtrauma (401803), foxfire (844254), laurawebdev (257246),
+liezeldippenaar (707542, 707543), monotraum (376195), pappabert (417983) and sampson021
+(262584).
 
 The music is "Limit 70" by Kevin MacLeod (incompetech.com), licensed under
 [Creative Commons: By Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). It

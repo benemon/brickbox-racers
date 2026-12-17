@@ -244,8 +244,10 @@ func _return_to_track(delta: float) -> void:
 	else:
 		_off_track_for += delta
 	_wrecked_for = _wrecked_for + delta if car.is_wrecked() else 0.0
-	if _off_track_for >= SECONDS_OFF_TRACK or (_wrecked_for >= SECONDS_WRECKED and not car.keeps_damage):
+	if _wrecked_for >= SECONDS_WRECKED and not car.keeps_damage:
 		_rebuild()
+	elif _off_track_for >= SECONDS_OFF_TRACK:
+		_put_back()
 
 
 func _say(text: String, seconds: float) -> void:
@@ -267,6 +269,11 @@ func _show_warning() -> void:
 
 
 func _rebuild() -> void:
+	car.repair()
+	_put_back()
+
+
+func _put_back() -> void:
 	_off_track_for = 0.0
 	_wrecked_for = 0.0
 	var middle := Track.nearest_middle(_left_at)

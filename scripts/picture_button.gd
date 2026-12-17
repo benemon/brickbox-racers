@@ -1,14 +1,14 @@
 class_name PictureButton
 extends Button
-## A light button with a name under a picture of a model.
+## A shiny 4 x 4 tile, with a sticker of a model and its name.
 
-const SIZE := 118
+const SIZE := 4.0 * Plate.SQUARE - Plate.GAP
 
 
 ## "span" is how much the picture shows, in metres. "view" is where it is seen from.
-func _init(caption: String, visual: MeshInstance3D, middle: Vector3, view: Vector3, span: float) -> void:
+func _init(caption: String, visual: Node3D, middle: Vector3, view: Vector3, span: float) -> void:
 	var viewport := SubViewport.new()
-	viewport.size = Vector2i.ONE * SIZE * 2
+	viewport.size = Vector2i.ONE * int(SIZE * 2.0)
 	viewport.own_world_3d = true
 	viewport.transparent_bg = true
 	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
@@ -29,7 +29,10 @@ func _init(caption: String, visual: MeshInstance3D, middle: Vector3, view: Vecto
 	icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
 	add_theme_font_size_override("font_size", 17)
-	custom_minimum_size = Vector2(SIZE, SIZE + 16)
+	custom_minimum_size = Plate.tile_size(4, 4)
+	for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
+		add_theme_stylebox_override(state, Plate.tile(state != "normal"))
+	draw.connect(Plate.shine.bind(self))
 	focus_mode = Control.FOCUS_NONE
 
 

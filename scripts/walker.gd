@@ -15,6 +15,12 @@ const LEG := 28.0 * LdrLoader.METRES_PER_LDU
 const TOE := 11.0 * LdrLoader.METRES_PER_LDU
 ## How far arms drop from the driving position to hang down.
 const ARMS_DOWN := 0.5
+## Blows of a hammer, in radians a second.
+const HAMMER_RATE := 9.0
+## How far the noise of work carries at full volume, in metres.
+const NOISE_CARRIES := 4.0
+## The least and most time between noises from a job that is not hammering.
+const SECONDS_QUIET := Vector2(4.0, 12.0)
 
 enum Job { WATCH, HAMMER, REACH, WAVE, CHEER }
 
@@ -30,6 +36,7 @@ var gaze := 0.0
 var _step := 0.0
 var _swing := 0.0
 var _time := randf() * 1000.0
+var _quiet_for := randf_range(0.5, SECONDS_QUIET.y)
 
 
 func _init(id: String) -> void:
@@ -47,15 +54,34 @@ func floor_point() -> Vector2:
 func move(delta: float) -> void:
 	_time += delta
 	var is_walking := not route.is_empty()
+	if not is_walking:
+		_make_noise(delta)
 	if is_walking:
 		_walk(SPEED * delta, delta)
 		# One swing there and back covers four half strides, so feet do not slide.
+		var before := _step
 		_step += TAU * SPEED * delta / (4.0 * LEG * sin(STRIDE))
+		# A foot lands when the legs are furthest apart.
+		if roundi(_step / PI) > roundi(before / PI):
+			Sounds.play_at(self, "step", global_position, NOISE_CARRIES)
 	else:
 		_turn_to(facing, delta)
 		seconds_left -= delta
 	_swing = move_toward(_swing, STRIDE if is_walking else 0.0, delta * 3.0)
 	_pose(is_walking, delta)
+
+
+func _make_noise(delta: float) -> void:
+	if job == Job.HAMMER:
+		# The arm is lowest a quarter of the way through each swing.
+		var swings := (_time * HAMMER_RATE - PI / 2.0) / TAU
+		if floori(swings) > floori(swings - delta * HAMMER_RATE / TAU):
+			Sounds.play_at(self, "hammer", global_position, NOISE_CARRIES)
+	elif job == Job.REACH:
+		_quiet_for -= delta
+		if _quiet_for <= 0.0:
+			_quiet_for = randf_range(SECONDS_QUIET.x, SECONDS_QUIET.y)
+			Sounds.play_at(self, "drill" if randf() < 0.3 else "tinker", global_position, NOISE_CARRIES)
 
 
 func _walk(to_go: float, delta: float) -> void:
@@ -87,7 +113,7 @@ func _pose(is_walking: bool, delta: float) -> void:
 			Job.WATCH:
 				look = glance(_time)
 			Job.HAMMER:
-				right = -0.35 + 0.35 * sin(_time * 9.0)
+				right = -0.35 + 0.35 * sin(_time * HAMMER_RATE)
 			Job.REACH:
 				right = 0.15 * sin(_time * 3.0)
 				left = -0.15 * sin(_time * 3.0)

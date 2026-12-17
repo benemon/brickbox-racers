@@ -3,13 +3,25 @@ extends Node
 ## Breaks things where they hit each other. Reads what the engine reports about the
 ## last step, so it must run before anything else does.
 
-## Slower than this is leaning, not hitting. In metres a second.
-const SLOWEST_HIT := 3.5
+## Slower than this is leaning, not hitting, and only the speed above it does damage. In
+## metres a second.
+const SLOWEST_HIT := 4.5
 ## Enough for a big car flat against a building. The engine drops the rest.
 const CONTACTS := 256
+## A crash goes on for several steps. Parts that come off in this time make one sound.
+const SECONDS_OF_SOUND := 0.15
+## The most parts that come off with each sound.
+const DROP := 2
+const CRASH := 12
+## How far the sound carries at full volume, in metres, and how many play at once.
+const SOUND_CARRIES := 10.0
+const SOUNDS := 6
 
 ## Velocities before the step: straight, then turning.
 var _before: Dictionary[RigidBody3D, Array] = {}
+var _came_off := 0
+var _came_off_at := Vector3.ZERO
+var _came_off_for := 0.0
 
 
 func _init() -> void:
@@ -24,7 +36,7 @@ func watch(body: RigidBody3D) -> void:
 	body.tree_exiting.connect(func() -> void: _before.erase(body))
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	var broken: Array[RigidBody3D] = []
 	# How much of each hit went into breaking things, from 0 to 1.
 	var used: Dictionary[RigidBody3D, float] = {}
@@ -37,8 +49,22 @@ func _physics_process(_delta: float) -> void:
 		body.angular_velocity = _before[body][1].lerp(body.angular_velocity, used[body])
 	for body in broken:
 		_break(body)
+	_sound_crash(delta)
 	for body in _before:
 		_before[body] = [body.linear_velocity, body.angular_velocity]
+
+
+func _sound_crash(delta: float) -> void:
+	if _came_off == 0:
+		return
+	_came_off_for += delta
+	if _came_off_for < SECONDS_OF_SOUND:
+		return
+	if get_child_count() < SOUNDS:
+		var sound := "drop" if _came_off <= DROP else "crash" if _came_off <= CRASH else "pour"
+		Sounds.play_at(self, sound, _came_off_at, SOUND_CARRIES)
+	_came_off = 0
+	_came_off_for = 0.0
 
 
 func _find_hits(body: RigidBody3D, broken: Array[RigidBody3D],
@@ -52,18 +78,28 @@ func _find_hits(body: RigidBody3D, broken: Array[RigidBody3D],
 		var closing := _speed_before(body, at)
 		if other:
 			closing -= _speed_before(other, at)
-		if absf(closing.dot(state.get_contact_local_normal(i))) < SLOWEST_HIT:
+		var speed := absf(closing.dot(state.get_contact_local_normal(i)))
+		if speed <= SLOWEST_HIT:
 			continue
 		var shape := state.get_contact_local_shape(i)
 		if shape >= body.shape_parts.size():
 			continue
 		var part: CarData.Part = body.shape_parts[shape]
-		pushes[part] = pushes.get(part, 0.0) + state.get_contact_impulse(i).length()
+		pushes[part] = pushes.get(part, 0.0) \
+				+ state.get_contact_impulse(i).length() * (1.0 - SLOWEST_HIT / speed)
 		if other and _before.has(other):
 			others.append(other)
 	if pushes.is_empty():
 		return
 	var total: float = pushes.values().reduce(func(sum: float, push: float) -> float: return sum + push)
+	if body is Car:
+		# The engine counts a hit in full for every shape that touches, so share out what
+		# really stopped the car.
+		var real: float = body.mass * (body.linear_velocity - _before[body][0]).length()
+		var share := minf(real / total, 1.0)
+		for part in pushes:
+			pushes[part] *= share
+		total *= share
 	var taken: float = body.structure.hit(pushes, total / body.mass)
 	if taken == 0.0:
 		return
@@ -87,6 +123,9 @@ func _break(body: RigidBody3D) -> void:
 	var speed := body.linear_velocity
 	var spin := body.angular_velocity
 	var middle := body.global_position
+	for piece in pieces.slice(1):
+		_came_off += piece.parts.size()
+	_came_off_at = middle
 	for i in pieces.size():
 		var piece: RigidBody3D = body
 		if i == 0 and body is Car:
