@@ -26,6 +26,8 @@ func _run() -> void:
 	_remove(ROOT)
 	await process_frame
 	_check_sounds()
+	_check_loudness()
+	_check_way_out()
 	await _check_road_noise()
 	await _check_saved_games()
 	var bad := LdrLoader.load_car("res://tests/bad_lines.ldr")
@@ -974,6 +976,27 @@ func _ground() -> StaticBody3D:
 
 
 ## Runs a car into some scenery. Returns how many parts the car and the scenery lost.
+func _check_loudness() -> void:
+	var holder := Node3D.new()
+	root.add_child(holder)
+	for sound: String in Sounds.VOLUMES:
+		Sounds.play_at(holder, sound, Vector3.ZERO, 4.0)
+	var too_loud := holder.get_children().filter(func(player: AudioStreamPlayer3D) -> bool:
+		return player.max_db > player.volume_db)
+	_check("no sound gets louder than its volume close to the camera",
+			holder.get_child_count() == Sounds.VOLUMES.size() and too_loud.is_empty())
+	holder.free()
+
+
+func _check_way_out() -> void:
+	Track.use(Track.TEST)
+	# The garage's door faces +Z, so right is -X.
+	var pit_way := Track.on(Track.pit, Track.pit.get_baked_length() / 2.0, 0.0).basis.z
+	_check("the way round the test track is right, out of the garage",
+			Track.at(0.0).basis.z.x < -0.9 and pit_way.x < -0.9)
+	Track.use(Track.names()[0])
+
+
 func _check_road_noise() -> void:
 	var holder := Node3D.new()
 	root.add_child(holder)

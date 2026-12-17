@@ -39,6 +39,8 @@ static func play(on: Node, sound: String) -> void:
 static func play_at(on: Node, sound: String, at: Vector3, carries: float) -> void:
 	var player := AudioStreamPlayer3D.new()
 	player.unit_size = carries
+	# Close to the camera, a sound would otherwise get louder than this.
+	player.max_db = VOLUMES[sound]
 	player.max_distance = carries * 12.0
 	_start(player, on, sound)
 	player.global_position = at

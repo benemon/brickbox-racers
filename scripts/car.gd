@@ -63,6 +63,7 @@ func _init(car_data: CarData) -> void:
 	add_child(lost)
 	road.stream = Sounds.stream("road").get_stream(0)
 	road.unit_size = ROAD_CARRIES
+	road.max_db = Sounds.VOLUMES["road"]
 	road.max_distance = ROAD_CARRIES * 12.0
 	road.volume_linear = 0.0
 	add_child(road)
