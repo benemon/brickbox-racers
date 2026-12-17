@@ -40,6 +40,7 @@ func _run() -> void:
 	await _check_driven_lap()
 	await _check_race()
 	await _check_return_to_track()
+	await _check_test_drive()
 
 	_check_clipping()
 	await _check_garage()
@@ -854,6 +855,44 @@ func _check_breaking() -> void:
 	var fast := await _crash("res://cars/low_light.ldr", 75)
 	_check("a faster crash breaks more of the car and the wall %s %s" % [quick, fast],
 			fast.x > quick.x and fast.y > quick.y and quick.y > 0)
+
+
+func _check_test_drive() -> void:
+	Garage.car_path = "res://cars/low_light.ldr"
+	Main.mode = Main.Mode.TEST_DRIVE
+	var world: Main = load("res://scenes/main.tscn").instantiate()
+	root.add_child(world)
+	var car := world.car
+	for scenery in world.get_node("Circuit").get_children():
+		if scenery is Bricks:
+			scenery.queue_free()
+	var grass := Track.at(30.0, 16.0).origin
+	car.place(grass, Vector3.RIGHT)
+	await _wait(Main.SECONDS_OFF_TRACK + 1.0)
+	_check("a test drive leaves the car on the grass", car.global_position.distance_to(grass) < 2.0
+			and not world._warning.visible)
+	var times := []
+	for start: float in [-60.0, -40.0]:
+		car.place(Track.at(start).origin, Track.at(start).basis.z)
+		await _wait(1.0)
+		Input.action_press("accelerate")
+		var seconds := 0.0
+		while car.forward_speed() * 3.6 < Main.SPRINT and seconds < 20.0:
+			await physics_frame
+			seconds += 1.0 / 60.0
+		Input.action_release("accelerate")
+		times.append(seconds)
+	await _wait(0.1)
+	_check("a test drive times the car to 50 km/h (%.1f s, %.1f s)" % [world._best_sprint, times.min()],
+			times.max() < 20.0 and absf(world._best_sprint - times.min()) < 0.2)
+	_check("a test drive shows the top speed (%.0f km/h)" % world._top_speed, world._top_speed >= Main.SPRINT
+			and "Top speed: %d km/h" % world._top_speed in world.get_node("HUD/Figures").text)
+	var shown := ["Time", "LapTimes", "Figures", "Lap", "Speed", "Position", "MiniMap"].filter(
+			func(element: String) -> bool: return world.get_node("HUD/" + element).visible)
+	_check("a test drive shows speed, figures and the map %s" % [shown], shown == ["Figures", "Speed", "MiniMap"])
+	Main.mode = Main.Mode.TIME_TRIAL
+	world.free()
+	await process_frame
 
 
 func _check_return_to_track() -> void:

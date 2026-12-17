@@ -560,6 +560,7 @@ func _build_interface() -> void:
 			func(number: int) -> void: Main.race_laps = number)
 	_add_button(bar, "Race", _race.bind(Main.Mode.RACE))
 	_add_button(bar, "Time trial", _race.bind(Main.Mode.TIME_TRIAL))
+	_add_button(bar, "Test drive", _race.bind(Main.Mode.TEST_DRIVE))
 
 	_message.position = Vector2(16, 56)
 	_report.position = Vector2(16, 88)

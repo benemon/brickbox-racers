@@ -1,13 +1,17 @@
 class_name Main
 extends Node3D
 
-enum Mode { RACE, TIME_TRIAL }
+enum Mode { RACE, TIME_TRIAL, TEST_DRIVE }
 
 ## Metres behind the start line.
 const START := 4.0
 const BEST_LAPS := "user://best_laps.cfg"
 const SECONDS_OFF_TRACK := 5.0
 const SECONDS_WRECKED := 3.0
+## The speed that a test drive times the car to, in km/h.
+const SPRINT := 50.0
+## Slower than this counts as standing still, in km/h.
+const STANDING := 1.0
 ## How long to watch the player cross the line before the podium.
 const SECONDS_TO_PODIUM := 3.0
 ## How long a new position must last before it shows, so that it does not flicker when
@@ -32,6 +36,11 @@ var _left_at := Vector3.ZERO
 var _notice := ""
 var _notice_for := 0.0
 var _new_position_for := 0.0
+## The best of this test drive: km/h, and seconds from standing to SPRINT.
+var _top_speed := 0.0
+var _best_sprint := 0.0
+## Seconds since the car last stood still, or INF once it has reached SPRINT.
+var _sprint := INF
 var _menu := PauseMenu.new()
 
 @onready var _camera: ChaseCamera = $Camera
@@ -62,13 +71,17 @@ func _ready() -> void:
 	$HUD/Lap.visible = race != null
 	_position.visible = race != null
 	_position.pivot_offset = _position.size / 2.0
+	$HUD/Time.visible = mode != Mode.TEST_DRIVE
 	$HUD/LapTimes.visible = mode == Mode.TIME_TRIAL
+	$HUD/Figures.visible = mode == Mode.TEST_DRIVE
 
 
 func _process(delta: float) -> void:
 	$HUD/Speed.text = "%d km/h" % (absf(car.forward_speed()) * 3.6)
 	$HUD/Time.text = "Time: " + time_text(laps.current)
 	$HUD/LapTimes.text = "Last: %s\nBest: %s" % [_lap_text(laps.last), _lap_text(laps.best)]
+	$HUD/Figures.text = "Top speed: %s\n0 to %d km/h: %s" % ["%d km/h" % _top_speed if _top_speed >= STANDING else "-",
+			SPRINT, "%.1f s" % _best_sprint if _best_sprint > 0.0 else "-"]
 	if race:
 		$HUD/Time.text = "Time: " + time_text(race.times.get(car, maxf(race.clock, 0.0)))
 		$HUD/Lap.text = "Lap %d of %d" % [mini(laps.count + 1, race.laps), race.laps]
@@ -79,7 +92,10 @@ func _physics_process(delta: float) -> void:
 	_notice_for -= delta
 	if car.driven_by == Racer.Hands.PLAYER:
 		_return_to_track(delta)
-		_time_lap(delta)
+		if mode == Mode.TEST_DRIVE:
+			_measure(delta)
+		else:
+			_time_lap(delta)
 	if race:
 		_run_race()
 	_show_warning()
@@ -93,6 +109,18 @@ func _time_lap(delta: float) -> void:
 		car.along = laps.progress
 	if laps.last == INF and laps.current == 0.0:
 		_say("Missed a corner: lap not counted", 3.0)
+
+
+func _measure(delta: float) -> void:
+	var speed := car.forward_speed() * 3.6
+	_top_speed = maxf(_top_speed, speed)
+	if absf(speed) < STANDING:
+		_sprint = 0.0
+		return
+	_sprint += delta
+	if speed >= SPRINT and _sprint < INF:
+		_best_sprint = _sprint if _best_sprint == 0.0 else minf(_best_sprint, _sprint)
+		_sprint = INF
 
 
 func _run_race() -> void:
@@ -146,7 +174,7 @@ func _show_position(delta: float) -> void:
 
 
 func _return_to_track(delta: float) -> void:
-	if Track.is_tarmac(car.global_position):
+	if mode == Mode.TEST_DRIVE or Track.is_tarmac(car.global_position):
 		_off_track_for = 0.0
 		_left_at = car.global_position
 	else:

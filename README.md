@@ -8,8 +8,8 @@ body and legs, or start from a ready-made one. The same driver races every car.
 
 Then comes the garage. The car sits on a lift with its front to the roller door. The camera can zoom out
 through the door, but not through the walls. Click a part in the tray, then click where it should
-clip on. Dragging works too. Click a part on the car to pick it up again. Race and Time trial save the car
-and take it to the track picked in the Circuit list. Controls are a small subset of Kerbal Space Program's vehicle assembly building:
+clip on. Dragging works too. Click a part on the car to pick it up again. Race, Time trial and Test drive save
+the car and take it to the track picked in the Circuit list. Controls are a small subset of Kerbal Space Program's vehicle assembly building:
 
 | Control | Does |
 |---|---|
@@ -39,7 +39,8 @@ there too.
 
 A race is against one to three rivals, over the number of laps picked in the garage. The
 big number is your place. The first three home stand on the podium. A time trial has
-no rivals and no end. A lap counts if the car keeps
+no rivals and no end. A test drive has no clock, and the car can go anywhere; it shows
+the top speed and the best time from standing to 50 km/h. A lap counts if the car keeps
 to the track all the way round. Each car's best lap on each circuit is kept under its
 name. After 5 seconds off the track, the car is put back where it left.
 

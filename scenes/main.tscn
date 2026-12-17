@@ -136,6 +136,15 @@ theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 8
 theme_override_font_sizes/font_size = 26
 
+[node name="Figures" type="Label" parent="HUD"]
+offset_left = 20.0
+offset_top = 122.0
+offset_right = 400.0
+offset_bottom = 194.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 8
+theme_override_font_sizes/font_size = 26
+
 [node name="Lap" type="Label" parent="HUD"]
 anchors_preset = 2
 anchor_top = 1.0
