@@ -12,6 +12,8 @@ const SIDES: Array[Array] = [["_1", 2.8, Color.RED], ["_2", -2.8, Color.MAGENTA]
 ## How far behind their usual places computer cars start in Rivals, in metres.
 const BEHIND_PLAYERS := 7.0
 const RIVALS_KEYS := "Left player: W, S, A, D\nRight player: arrow keys\nOr a controller each"
+## The most a rival changes its share of what its car can do, to stay near the player.
+const RUBBER_BAND := 0.2
 ## The speed that a test drive times the car to, in km/h.
 const SPRINT := 50.0
 ## Slower than this counts as standing still, in km/h.
@@ -34,6 +36,9 @@ static var rivals_cars: Array[String] = ["res://cars/Rally car.ldr", "res://cars
 static var rivals_games: Array[String] = ["", ""]
 static var rivals_mean := false
 static var rivals_computers := 0
+## What the computer's drivers may be given to race. When empty: the ready-made cars
+## and, in a race, the cars of the game being played.
+static var computer_cars: Array[String] = []
 
 ## One, or two in Rivals. The left half of the screen is first.
 var players: Array[Player] = []
@@ -280,11 +285,24 @@ func _start_race() -> void:
 	race.is_mean = players[0].car.keeps_damage
 	for player in players:
 		race.racers.append(player.car)
+	var roster := computer_cars.duplicate()
+	if roster.is_empty():
+		for folder: String in [Garage.STOCK_FOLDER] + ([Garage.cars_folder()] if mode == Mode.RACE else []):
+			for file in DirAccess.get_files_at(folder):
+				roster.append(folder + file)
 	for i in Racer.count if mode == Mode.RACE else rivals_computers:
-		var racer := Racer.new(LdrLoader.load_car(Racer.FOLDER + DirAccess.get_files_at(Racer.FOLDER)[i]))
+		# Each drives one of the cars, and keeps their own driver.
+		var own := LdrLoader.load_car(Racer.FOLDER + DirAccess.get_files_at(Racer.FOLDER)[i])
+		var driver: String = own.parts.filter(
+				func(part: CarData.Part) -> bool: return part.spec.role == "driver")[0].id
+		var car := LdrLoader.load_car(roster.pick_random())
+		var racer := Racer.new(LdrLoader.make_car(car.name, Garage.with_driver(car.parts, driver)))
 		racer.lane = Racer.GRID[i][0]
 		racer.along = -Racer.GRID[i][1] - (BEHIND_PLAYERS if mode == Mode.RIVALS else 0.0)
 		racer.pace = Racer.GRID[i][2]
+		if mode == Mode.RACE:
+			racer.chases = players[0].car
+			racer.give = RUBBER_BAND * (0.5 if SavedGame.is_mean else 1.0)
 		_add_car(racer, Track.at(racer.along, racer.lane))
 		race.racers.append(racer)
 		for player in players:

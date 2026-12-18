@@ -6,12 +6,21 @@ enum Hands { NOBODY, PLAYER, ITSELF }
 
 const FOLDER := "res://rivals/"
 ## Each rival's lane, in metres left of the middle, place on the grid behind the
-## start line, share of the top speed, and dot on the map.
+## start line, share of what their car can do, and dot on the map.
 const GRID: Array[Array] = [
-	[-2.8, 4.0, 1.0, Color.DODGER_BLUE],
-	[2.8, 4.0, 0.94, Color.LIME_GREEN],
-	[0.0, 11.0, 0.97, Color.GOLD],
+	[-2.8, 4.0, 0.9, Color.DODGER_BLUE],
+	[2.8, 4.0, 0.82, Color.LIME_GREEN],
+	[0.0, 11.0, 0.86, Color.GOLD],
 ]
+## The sideways pull that tyres with a grip of 1 hold, in metres a second squared.
+const GRIP := 4.5
+## How hard a rival counts on braking, likewise.
+const BRAKING := 5.0
+## How far apart the track is read for bends, in metres.
+const LOOK := 4.0
+## A rival this far from the car it chases drives as usual; by the further distance it
+## has changed its share by the most it will. In metres.
+const CHASE := Vector2(10.0, 60.0)
 ## Speeds for a straight and for a sharp bend, in metres a second.
 const FASTEST := 13.0
 const SLOWEST := 5.0
@@ -31,6 +40,9 @@ var driven_by := Hands.NOBODY
 var cars: Array[Car] = []
 var lane := 0.0
 var pace := 0.9
+## The car a rival keeps close to, and the most it changes its share by to do so.
+var chases: Racer
+var give := 0.0
 ## How far it has driven since the start line, in metres.
 var along := 0.0
 ## How long it has not moved, in seconds.
@@ -75,7 +87,7 @@ func _controls() -> Vector2:
 		return Vector2.ZERO
 	if driven_by == Hands.PLAYER:
 		return super()
-	var limit := speed_at(along) * pace
+	var limit := _limit()
 	var left := lane
 	for other in cars:
 		var there := to_local(other.global_position)
@@ -87,6 +99,32 @@ func _controls() -> Vector2:
 	var speed := forward_speed()
 	var pedal := 1.0 if speed < limit else -1.0 if speed > limit + 2.0 else 0.0
 	return Vector2(pedal, clampf(aim.x / 1.5, -1.0, 1.0))
+
+
+## The speed to be doing here: flat out, unless there is a bend within braking distance
+## that this car would slide or tip in.
+func _limit() -> float:
+	var share := pace
+	if chases:
+		var gap := chases.along - along
+		share += give * signf(gap) * clampf(inverse_lerp(CHASE.x, CHASE.y, absf(gap)), 0.0, 1.0)
+	share = minf(share, 1.0)
+	var grip := 0.0
+	var half_width := INF
+	for wheel in data.wheels:
+		grip += wheel.grip_tarmac / data.wheels.size()
+		half_width = minf(half_width, absf(wheel.position.x))
+	var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
+	var hold := minf(grip * GRIP, gravity * half_width / ride_height()) * share * share
+	var area := AIR * data.drag_area()
+	var limit := maxf(pow(data.engine_power / area, 1.0 / 3.0), sqrt(data.thrust / area)) * share
+	var ahead := 0.0
+	while ahead < limit * limit / (2.0 * BRAKING):
+		var bend := Track.at(along + ahead).basis.z.angle_to(Track.at(along + ahead + LOOK).basis.z)
+		if bend > 0.001:
+			limit = minf(limit, sqrt(hold * LOOK / bend + 2.0 * BRAKING * ahead))
+		ahead += LOOK
+	return limit
 
 
 func _enter_tree() -> void:

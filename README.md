@@ -87,9 +87,19 @@ Cars are LDraw `.ldr` files. On a Mac, each game is a folder in
 
 ## Rivals
 
-Each rival is a car in `rivals/`, an LDraw file like any other, with a ready-made driver. Where they
-start, their lanes and their pace are in `GRID` in `scripts/racer.gd`. They break like
-any other car, and go back to the track after 4 seconds stuck, wrecked or off it.
+Each rival is a driver from a file in `rivals/`. In a race each is given a car by lot from
+the cars of the game being played and the ready-made ones, so two may get the same car,
+or the player's. Where they start, their lanes and their skill are in `GRID` in
+`scripts/racer.gd`.
+
+A rival drives flat out on the straights and slows for a bend to what its car's tyres
+hold and its height allows, so a car is as quick or as slow in a rival's hands as in the
+player's. Skill is the share of that a driver uses. A rival more than 10 metres ahead of
+the player eases off, and one behind pushes on, by up to a fifth at 60 metres; half that
+under Mean rules. None goes faster than its car can.
+
+They break like any other car, and go back to the track after 4 seconds stuck, wrecked
+or off it. The cars in `rivals/` themselves lap the test track outside the garage.
 
 ## Circuits
 

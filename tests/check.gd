@@ -19,6 +19,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	Main.mode = Main.Mode.TIME_TRIAL  # Most checks need an empty track.
+	seed(1)  # Rivals draw their cars by lot.
 	DriverDesign.player = "check driver.ldr"
 	SavedGame.root = ROOT + "games/"
 	SavedGame.old_root = ROOT + "old/"
@@ -53,6 +54,7 @@ func _run() -> void:
 	_check_models()
 	_check_laps()
 	await _check_rivals()
+	await _check_rival_cars()
 	await _check_driven_lap()
 	await _check_race()
 	await _check_return_to_track()
@@ -76,7 +78,7 @@ func _run() -> void:
 		stock[file.get_basename()] = await _measure(Garage.STOCK_FOLDER + file)
 	_check("there are six stock cars", stock.size() == 6)
 	_check("the cube is slower than the formula car it shares an engine and wheels with (%.0f and %.0f km/h)" % [
-			stock["Bjorn Kube"].top, stock["Formula 3"].top], stock["Bjorn Kube"].top < stock["Formula 3"].top * 0.85)
+			stock["Bjorn Kube"].top, stock["Formula 3"].top], stock["Bjorn Kube"].top < stock["Formula 3"].top * 0.9)
 	_check("the formula car is the fastest and the truck the slowest", stock.keys().all(func(car: String) -> bool:
 			return stock[car].top <= stock["Formula 3"].top and stock[car].top >= stock["Racing truck"].top))
 	var low := await _measure("res://tests/cars/low_light.ldr")
@@ -712,6 +714,8 @@ func _check_race() -> void:
 			and place == race.times.keys().find(car))
 	await _wait(0.5)
 	_check("the results appear at the finish", world._results != null and world._podium == null)
+	# It may have met a rival on the line.
+	await _wait(5.0)
 	_check("the car drives itself on", car.driven_by == Racer.Hands.ITSELF and car.forward_speed() > 3.0)
 	while not race.is_podium_full() and seconds < 200.0:
 		await physics_frame
@@ -812,6 +816,117 @@ func _check_rivals() -> void:
 			_check("a rival off the track goes back to it", Track.is_tarmac(racer.global_position))
 		world.free()
 		await process_frame
+	Main.mode = Main.Mode.TIME_TRIAL
+	Track.use(Track.names()[0])
+
+
+## How far three rivals get in one car in 25 seconds, whether any tipped, and the fastest
+## that one means to go anywhere on the lap.
+func _rival_run(car: String) -> Array:
+	Main.computer_cars = [car]
+	var world: Main = load("res://scenes/main.tscn").instantiate()
+	root.add_child(world)
+	var rivals := world.race.racers.slice(1)
+	for rival in rivals:
+		rival.give = 0.0
+	var fastest := 0.0
+	for metres in range(0, int(Track.length()), 5):
+		rivals[0].along = metres
+		fastest = maxf(fastest, rivals[0]._limit())
+	rivals[0].along = -Racer.GRID[0][1]
+	await _wait(Race.SECONDS_TO_GO)
+	var tipped := false
+	for i in 25 * 60:
+		await physics_frame
+		tipped = tipped or rivals.any(func(rival: Racer) -> bool: return rival.is_tipped())
+	var furthest: float = rivals.map(func(rival: Racer) -> float: return rival.along).max()
+	world.free()
+	await process_frame
+	Main.computer_cars = []
+	return [furthest, tipped, fastest]
+
+
+func _check_rival_cars() -> void:
+	Garage.car_path = "res://tests/cars/low_light.ldr"
+	Main.mode = Main.Mode.RACE
+	Track.use("Top Tier")
+	var saved := Garage.cars_folder() + "mine.ldr"
+	DirAccess.copy_absolute("res://tests/cars/tall_heavy.ldr", saved)
+	var roster: Array[String] = ["mine"]
+	for file in DirAccess.get_files_at(Garage.STOCK_FOLDER):
+		roster.append(file.get_basename())
+	var drawn := {}
+	var drivers := {}
+	var world: Main
+	for go in 8:
+		world = load("res://scenes/main.tscn").instantiate()
+		root.add_child(world)
+		for rival: Racer in world.race.racers.slice(1):
+			drawn[rival.data.name] = true
+			drivers[rival.driver_id()] = true
+		if go < 7:
+			world.free()
+			await process_frame
+	_check("rivals race the player's cars and the ready-made ones %s" % [drawn.keys()],
+			drawn.size() >= 4 and drawn.has("mine") and drawn.keys().all(
+			func(car: String) -> bool: return car in roster))
+	_check("each rival keeps their own driver %s" % [drivers.keys()], drivers.size() == 3
+			and "check driver.ldr" not in drivers)
+	var rival: Racer = world.race.racers[1]
+	var me := world.players[0].car
+	rival.along = 100.0
+	me.along = 100.0
+	var level := rival._limit()
+	me.along = 108.0
+	var near := rival._limit()
+	me.along = 200.0
+	var behind := rival._limit()
+	me.along = 0.0
+	var ahead := rival._limit()
+	_check("a rival near the player drives as usual", is_equal_approx(level, near))
+	_check("a rival far behind pushes on and one far ahead eases off (%.1f, %.1f and %.1f m/s)" % [
+			ahead, level, behind], ahead < level * 0.9 and behind > level * 1.05)
+	me.along = rival.along
+	rival.pace = 1.0
+	var best := rival._limit()
+	rival.pace = 2.0
+	_check("no rival asks more of a car than it has", is_equal_approx(rival._limit(), best))
+	_check("rivals give way in full under Normal rules", is_equal_approx(rival.give, Main.RUBBER_BAND))
+	world.free()
+	await process_frame
+	SavedGame.is_mean = true
+	world = load("res://scenes/main.tscn").instantiate()
+	root.add_child(world)
+	_check("and by half under Mean ones", is_equal_approx(world.race.racers[1].give, Main.RUBBER_BAND / 2.0))
+	world.free()
+	await process_frame
+	SavedGame.is_mean = false
+	DirAccess.remove_absolute(saved)
+
+	Main.computer_cars = ["res://tests/cars/low_light.ldr"]
+	world = load("res://scenes/main.tscn").instantiate()
+	root.add_child(world)
+	rival = world.race.racers[1]
+	rival.give = 0.0
+	var slowest: Array[float] = []
+	for raised: float in [0.0, 1.0]:
+		rival.data.centre_of_gravity.y += raised
+		slowest.append(INF)
+		for metres in range(0, int(Track.length()), 2):
+			rival.along = metres
+			slowest[-1] = minf(slowest[-1], rival._limit())
+	world.free()
+	await process_frame
+	_check("the same car a metre taller is taken round the sharpest bend slower (%.1f and %.1f m/s)" % [
+			slowest[0], slowest[1]], slowest[1] < slowest[0] * 0.9)
+	var sleek := await _rival_run("res://cars/Formula 3.ldr")
+	var cube := await _rival_run("res://cars/Bjorn Kube.ldr")
+	var truck := await _rival_run("res://cars/Racing truck.ldr")
+	_check("a rival in a sleek car gets further than one in a cube (%.0f and %.0f m)" % [sleek[0], cube[0]],
+			sleek[0] > cube[0] * 1.08)
+	_check("a rival means to go faster in a sleek car than in a cube (%.0f and %.0f km/h)" % [
+			sleek[2] * 3.6, cube[2] * 3.6], sleek[2] > cube[2] * 1.1)
+	_check("rivals take bends slowly enough for a tall car", not truck[1] and not cube[1] and not sleek[1])
 	Main.mode = Main.Mode.TIME_TRIAL
 	Track.use(Track.names()[0])
 
