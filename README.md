@@ -114,6 +114,25 @@ godot --headless --path . --import
 godot --headless --fixed-fps 60 --path . --script tests/check.gd
 ```
 
+## Build
+
+```bash
+./package.sh v0.1.0
+```
+
+This builds what is committed into `build/` as `brickbox-racers_v0.1.0_darwin_arm64.tar.gz`, for
+a Mac with Apple silicon, with its SHA-256 in `build/checksums.txt`. It needs Godot's export
+templates for macOS (Editor, Manage Export Templates). The archive holds the game, this file and
+the licences of Godot and the LDraw parts. The game carries only the LDraw files it uses, about
+2,100 of them, so add a part to `data/parts.json` and the next build carries it.
+
+The game is not signed by Apple, so macOS refuses to open a downloaded copy at first. Clear the
+quarantine flag from the extracted folder in Terminal:
+
+```sh
+xattr -dr com.apple.quarantine brickbox-racers_v0.1.0_darwin_arm64
+```
+
 ## Credits
 
 Part models come from the [LDraw parts library](https://www.ldraw.org), by the
