@@ -73,7 +73,9 @@ func _run() -> void:
 	var stock := {}
 	for file in DirAccess.get_files_at(Garage.STOCK_FOLDER):
 		stock[file.get_basename()] = await _measure(Garage.STOCK_FOLDER + file)
-	_check("there are five stock cars", stock.size() == 5)
+	_check("there are six stock cars", stock.size() == 6)
+	_check("the cube is slower than the formula car it shares an engine and wheels with (%.0f and %.0f km/h)" % [
+			stock["Bjorn Kube"].top, stock["Formula 3"].top], stock["Bjorn Kube"].top < stock["Formula 3"].top * 0.85)
 	_check("the formula car is the fastest and the truck the slowest", stock.keys().all(func(car: String) -> bool:
 			return stock[car].top <= stock["Formula 3"].top and stock[car].top >= stock["Racing truck"].top))
 	var low := await _measure("res://tests/cars/low_light.ldr")
@@ -1295,11 +1297,11 @@ func _check_two_players() -> void:
 	DirAccess.copy_absolute(Garage.STOCK_FOLDER + "Rally car.ldr", built)
 	_check("each player picks from the ready-made cars or a saved game",
 			setup._games.all(func(row: Control) -> bool: return row.get_child_count() == SavedGame.all().size() + 1)
-			and setup._cars[0].get_child_count() == 5 and not setup._start.disabled)
+			and setup._cars[0].get_child_count() == 6 and not setup._start.disabled)
 	setup.choose_game(0, game)
 	var offered := setup._cars[0].get_children().map(func(card: Button) -> String: return card.text)
 	_check("a saved game offers its cars and the ready-made ones %s" % [offered],
-			offered.size() == 6 and offered[0] == "built" and offered.has("Rally car") and setup._cars[1].get_child_count() == 5)
+			offered.size() == 7 and offered[0] == "built" and offered.has("Rally car") and setup._cars[1].get_child_count() == 6)
 	_check("a car with no driver is not offered", not offered.has("no driver"))
 	DirAccess.remove_absolute(bare)
 	DirAccess.remove_absolute(built)

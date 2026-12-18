@@ -34,7 +34,7 @@ A car needs a seat to race. Drag the driver from the Driver tab to choose a seat
 or press Race and they take the first free one. Change appearance goes back to the
 driver's look.
 
-The Cars tab shows the saved cars and five ready-made ones. Double-click one to load it,
+The Cars tab shows the saved cars and six ready-made ones. Double-click one to load it,
 or click its name to change it; the buttons at the bottom do the same, and delete. A
 ready-made car opens as a copy. They are LDraw files in `cars/`.
 
