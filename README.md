@@ -24,8 +24,15 @@ the car and take it to the track picked in the Track list. Controls are a small 
 | Scroll or two-finger swipe | Move the view up and down |
 | Pinch or Shift-scroll | Zoom |
 | A/D | Turn the part in hand |
+| Click the floor | Put the part in hand down |
+| Shift-click a part | Copy it |
 | Delete, or drop it on the tray | Bin the part in hand |
 | Cmd-Z | Undo |
+| H | Help |
+
+Parts put down on the floor stay there, see-through, until another car is opened or the
+game is quit. They are not part of the car: they add no weight, are not saved with it and
+do not race.
 
 Centre of mass marks where the car balances with a yellow ball. If it is behind the
 back wheels, or high above them, the car tips back when it pulls away.

@@ -67,6 +67,7 @@ func _run() -> void:
 	_check_exhausts()
 	await _check_garage()
 	await _check_balance()
+	await _check_loose_parts()
 	await _check_three_wheels()
 
 	Garage.car_path = "res://tests/cars/low_light.ldr"
@@ -2302,6 +2303,96 @@ func _check_balance() -> void:
 	garage = current_scene
 	_check("the mark stays on in the next car", garage._balance.visible)
 	Garage.marks_balance = false
+
+
+func _check_loose_parts() -> void:
+	if not LDrawLibrary.is_installed():
+		return
+	var path := Garage.cars_folder() + "loose.ldr"
+	DirAccess.copy_absolute("res://cars/Go kart.ldr", path)
+	Garage.car_path = path
+	change_scene_to_file("res://scenes/garage.tscn")
+	await _wait(0.1)
+	var garage: Garage = current_scene
+	var whole := garage.build.parts.size()
+	var mass := LdrLoader.make_car("", garage.build.parts).mass
+	var engine: CarData.Part = garage.build.parts.filter(
+			func(part: CarData.Part) -> bool: return part.spec.role == "engine")[0]
+	var floor_spot := Vector3(240, garage._floor(), 160)
+	await _click(garage, Build.bounds(engine).get_center() + Vector3.UP * 4)
+	var taken := garage.held.size()
+	await _click(garage, floor_spot)
+	_check("a part in hand is put down on the floor", taken > 0 and garage.held.is_empty()
+			and Garage.loose.size() == 1 and garage.build.parts.size() == whole - taken)
+	var lying := garage._raised(0)
+	var lowest := -INF
+	for part in lying:
+		lowest = maxf(lowest, Build.bounds(part).end.y)
+	_check("it lies on the floor, see-through (%.0f LDU off)" % absf(lowest - garage._floor()),
+			is_equal_approx(lowest, garage._floor())
+			and garage._loose_view.get_child_count() == taken
+			and garage._loose_view.get_child(0).transparency > 0.0)
+	_check("parts on the floor add no weight", LdrLoader.make_car("", garage.build.parts).mass < mass)
+	garage.undo()
+	garage.undo()
+	_check("undoing puts it back on the car", Garage.loose.is_empty() and garage.build.parts.size() == whole)
+	await _click(garage, Build.bounds(engine).get_center() + Vector3.UP * 4)
+	await _click(garage, floor_spot)
+	_check("the car is saved without them", garage.save()
+			and LdrLoader.load_car(path).parts.size() == whole - taken)
+	change_scene_to_file("res://scenes/garage.tscn")
+	await _wait(0.1)
+	garage = current_scene
+	_check("they are still there when the garage is next opened", Garage.loose.size() == 1
+			and garage._loose_view.get_child_count() == taken)
+	await _click(garage, Build.bounds(garage._raised(0)[0]).get_center())
+	_check("a part on the floor is picked up again", garage.held.size() == taken and Garage.loose.is_empty())
+	garage.undo()
+	garage._place_camera()
+	var over := _on_screen(garage, Build.bounds(garage._raised(0)[0]).get_center())
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.position = root.get_final_transform() * over
+	press.pressed = true
+	press.shift_pressed = true
+	root.push_input(press)
+	await process_frame
+	_check("shift-click copies a part and leaves it where it was", garage.held.size() == taken
+			and Garage.loose.size() == 1 and garage.build.parts.size() == whole - taken)
+	garage._drop()
+	var on_car := garage.build.parts.size()
+	var seat: CarData.Part = garage.build.parts.filter(
+			func(part: CarData.Part) -> bool: return part.spec.role == "seat")[0]
+	garage._pointer = _on_screen(garage, Build.bounds(seat).get_center())
+	garage.copy()
+	_check("copying a part on the car leaves the car whole (%d in hand, %d and %d)" % [garage.held.size(), on_car, garage.build.parts.size()], not garage.held.is_empty()
+			and garage.build.parts.size() == on_car)
+	garage._drop()
+	var driver: CarData.Part = garage.build.parts.filter(
+			func(part: CarData.Part) -> bool: return part.spec.role == "driver")[0]
+	garage._pointer = _on_screen(garage, Build.bounds(driver).get_center())
+	garage.copy()
+	_check("the driver is not copied", not garage.held.any(
+			func(part: CarData.Part) -> bool: return part.spec.role == "driver"))
+	garage.open("res://cars/Formula 3.ldr")
+	_check("another car starts with a clear floor", Garage.loose.is_empty())
+	var help: Control = garage._help.get_parent().get_parent().find_children("*", "PanelContainer", false, false)[0]
+	_check("help is closed in a game that has seen it", SavedGame.seen_help and not help.visible)
+	await _press("help")
+	var opened := help.visible
+	await _press("help")
+	_check("H opens and closes help", opened and not help.visible)
+	SavedGame.seen_help = false
+	change_scene_to_file("res://scenes/garage.tscn")
+	await _wait(0.1)
+	garage = current_scene
+	help = garage._help.get_parent().get_parent().find_children("*", "PanelContainer", false, false)[0]
+	var kept := ConfigFile.new()
+	kept.load(SavedGame.folder + SavedGame.FILE)
+	_check("help opens the first time a game's garage does, and the game remembers", help.visible
+			and garage._help.button_pressed and kept.get_value("game", "seen_help", false))
+	DirAccess.remove_absolute(path)
+	Garage.car_path = ""
 
 
 func _check_three_wheels() -> void:

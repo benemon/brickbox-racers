@@ -16,6 +16,8 @@ const LABEL_FONT_SIZE := 20
 const FLOOR := 144.0
 const LIFT_LEAST := 24.0
 const BALANCE_RADIUS := 0.16
+## How see-through a part is in hand or lying on the floor.
+const LOOSE_FADE := 0.6
 ## Half the size of the space clear of furniture, and its height, in metres.
 const ROOM := Vector3(6.7, 6.2, 6.7)
 ## The doorway the camera can leave by: half its width, its height, and how far out
@@ -33,14 +35,22 @@ const DRAG_DISTANCE := 12.0
 static var car_path := ""
 ## Whether the car's centre of mass is marked.
 static var marks_balance := false
+## Lumps of parts lying on the garage floor, in LDU with the floor at no height, and the
+## car they were taken off. They are kept until the game is quit and never race.
+static var loose: Array[Array] = []
+static var loose_from := ""
 
 var build := Build.new()
 ## The parts in hand. The first is the one under the pointer.
 var held: Array[CarData.Part] = []
 
+## Whether what is in hand came off the car or the floor, so that undoing puts it back.
 var _held_is_from_car := false
 ## Where the held parts would clip on, as a Transform3D in LDU, or null.
 var _spot: Variant = null
+## Where they would lie on the floor, likewise, when they would not clip on.
+var _rest: Variant = null
+var _loose_view := Node3D.new()
 var _colour := "4"
 var _history: Array[Array] = []
 var _pointer := Vector2.ZERO
@@ -58,9 +68,12 @@ var _left_turns := false
 var _name_box := LineEdit.new()
 var _message := Label.new()
 var _report := Label.new()
+## The lumps on the floor in the car's own LDU, worked out as they are asked for.
+var _raised_lumps: Dictionary[int, Array] = {}
 ## A ball at the car's centre of mass, seen through the car.
 var _balance := MeshInstance3D.new()
 var _tray := PanelContainer.new()
+var _help := Button.new()
 var _driver_view := Plate.new()
 ## The driver in the car, or null.
 var _driver: SeatedDriver
@@ -125,7 +138,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			MOUSE_BUTTON_LEFT:
 				_aim()
 				_left_turns = held.is_empty() and _under_pointer()[0] == null
-				click()
+				if event.shift_pressed and held.is_empty():
+					copy()
+				else:
+					click()
 			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_LEFT:
 				_scroll(1.0, event.shift_pressed)
 			MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_RIGHT:
@@ -136,6 +152,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_turn(-PI / 2)
 	elif event.is_action_pressed("bin_part"):
 		_drop()
+	elif event.is_action_pressed("help"):
+		_help.button_pressed = not _help.button_pressed
 	elif event.is_action_pressed("undo", false, true):
 		undo()
 
@@ -167,16 +185,75 @@ func click() -> void:
 			_pick_up(part)
 	elif _spot != null:
 		if not _held_is_from_car:
-			_history.append(build.parts.duplicate())
+			_remember()
 		build.parts.append_array(Build.moved(held, _spot))
 		Sounds.play(self, "attach")
 		_show_placed()
 		_drop()
+	elif _rest != null:
+		if not _held_is_from_car:
+			_remember()
+		# There is one driver, and the tray gives them back.
+		var lump := Build.moved(held.filter(
+				func(part: CarData.Part) -> bool: return part.spec.role != "driver"), _rest)
+		if not lump.is_empty():
+			loose.append(Build.moved(lump, Transform3D(Basis.IDENTITY, Vector3.DOWN * _floor())))
+		Sounds.play(self, "drop")
+		_show_placed()
+		_drop()
+
+
+## Puts a copy of the part under the pointer in hand, with whatever only it was holding
+## on. There is one driver, so they are left out.
+func copy() -> void:
+	var part: CarData.Part = _under_pointer()[0]
+	if part == null:
+		return
+	var lump := _lump_of(part).duplicate()
+	if lump.is_empty():
+		var parts := build.parts.duplicate()
+		lump = build.lift(part)
+		build.parts = parts
+	lump.erase(part)
+	lump.push_front(part)
+	_drop()
+	held = Build.moved(lump.filter(func(p: CarData.Part) -> bool: return p.spec.role != "driver"),
+			Transform3D.IDENTITY)
+	_show_held()
+
+
+## The parts as they were before a change, to undo it.
+func _remember() -> void:
+	_history.append([build.parts.duplicate(), loose.duplicate()])
+
+
+## The lump on the floor that a part is in, where the part is as _under_pointer gives it.
+func _lump_of(part: CarData.Part) -> Array[CarData.Part]:
+	for i in loose.size():
+		if part in _raised(i):
+			return _raised(i)
+	return []
+
+
+## A lump on the floor, in the car's own LDU.
+func _raised(lump: int) -> Array[CarData.Part]:
+	if not _raised_lumps.has(lump):
+		_raised_lumps[lump] = Build.moved(loose[lump], Transform3D(Basis.IDENTITY, Vector3.UP * _floor()))
+	return _raised_lumps[lump]
+
+
+## How far below the car's own origin the floor is, in LDU.
+func _floor() -> float:
+	return maxf(FLOOR, _car_bounds().end.y + LIFT_LEAST)
 
 
 func _pick_up(part: CarData.Part) -> void:
-	_history.append(build.parts.duplicate())
-	held = build.lift(part)
+	_remember()
+	held = _lump_of(part)
+	if held.is_empty():
+		held = build.lift(part)
+	else:
+		loose.remove_at(range(loose.size()).filter(func(i: int) -> bool: return part in _raised(i))[0])
 	held.erase(part)
 	held.push_front(part)
 	_held_is_from_car = true
@@ -194,7 +271,7 @@ func _seat_driver() -> bool:
 	for seat: CarData.Part in seats:
 		var driver := LdrLoader.make_part(DriverDesign.player, "16", seat.placement)
 		if build.can_add([driver]):
-			_history.append(build.parts.duplicate())
+			_remember()
 			build.parts.append(driver)
 			_show_placed()
 			return true
@@ -205,7 +282,9 @@ func _seat_driver() -> bool:
 func undo() -> void:
 	_drop()
 	if not _history.is_empty():
-		build.parts.assign(_history.pop_back())
+		var before: Array = _history.pop_back()
+		build.parts.assign(before[0])
+		loose.assign(before[1])
 		_show_placed()
 
 
@@ -227,6 +306,8 @@ func save() -> bool:
 	if error != OK:
 		_message.text = "Not saved: %s" % error_string(error)
 		return false
+	if loose_from == car_path:
+		loose_from = path
 	car_path = path
 	_message.text = "Saved: %s" % car_name
 	return true
@@ -279,6 +360,7 @@ func rename_car(path: String, to: String) -> void:
 	SavedGame.move_laps(old, new)
 	if path == car_path:
 		car_path = new_path
+		loose_from = new_path
 		_name_box.text = new
 
 
@@ -316,6 +398,9 @@ func _set_parts(parts: Array[CarData.Part]) -> void:
 	_drop()
 	_history.clear()
 	build.parts = parts
+	if loose_from != car_path or car_path.is_empty():
+		loose.clear()
+		loose_from = car_path
 	_centre = Vector3.ZERO
 	if not parts.is_empty():
 		_centre = LdrLoader.TO_GODOT * _car_bounds().get_center()
@@ -333,6 +418,7 @@ func _drop() -> void:
 	held = []
 	_held_is_from_car = false
 	_spot = null
+	_rest = null
 	_show_held()
 
 
@@ -352,13 +438,29 @@ func _under_pointer(margin := 0.0) -> Array:
 	var direction := (to_ldu.basis * _pointer_direction()).normalized()
 	var nearest: CarData.Part = null
 	var point := from + direction * _distance / LdrLoader.METRES_PER_LDU
-	for part in build.parts:
+	var within_reach: Array[CarData.Part] = build.parts.duplicate()
+	if held.is_empty():
+		for i in loose.size():
+			within_reach.append_array(_raised(i))
+	for part in within_reach:
 		for box in Build.solids(part):
 			var hit: Variant = box.grow(margin).intersects_ray(from, direction)
 			if hit != null and (nearest == null or from.distance_to(hit) < from.distance_to(point)):
 				nearest = part
 				point = hit
 	return [nearest, point]
+
+
+## The point on the garage floor under the pointer, in LDU, or null if it is not on the floor.
+func _floor_under_pointer() -> Variant:
+	var to_ldu := LdrLoader.TO_GODOT.affine_inverse()
+	var from := to_ldu * _camera.global_position
+	var direction := to_ldu.basis * _pointer_direction()
+	if direction.y <= 0.0:
+		return null
+	var point := from + direction * (_floor() - from.y) / direction.y
+	var room := ROOM / LdrLoader.METRES_PER_LDU
+	return point if absf(point.x) < room.x and absf(point.z) < room.z else null
 
 
 ## Camera3D.project_ray_normal ignores the slide that frame() gives the picture.
@@ -388,17 +490,27 @@ func _aim() -> void:
 		if _spot == null:
 			_spot = build.find_spot(held, held[0], target[1])
 	var move: Transform3D
+	_rest = null
 	if _spot != null:
 		move = _spot
 		_meet_car(build.parts + Build.moved(held, _spot))
 	else:
 		_meet_car(build.parts)
 		move = Transform3D(Basis.IDENTITY, target[1] - Build.bounds(held[0]).get_center())
+		var on_floor: Variant = _floor_under_pointer() if target[0] == null else null
+		if on_floor != null:
+			var lowest := -INF
+			for part in held:
+				lowest = maxf(lowest, Build.bounds(part).end.y)
+			var to: Vector3 = (on_floor - Build.bounds(held[0]).get_center()).snappedf(20.0)
+			to.y = _floor() - lowest
+			move = Transform3D(Basis.IDENTITY, to)
+			_rest = move
 	$Held.transform = LdrLoader.TO_GODOT * move * LdrLoader.TO_GODOT.affine_inverse()
 	if _driver:
 		_driver.watching = $Held.global_transform * held[0].centre
 	for visual: PartVisual in $Held.get_children():
-		visual.transparency = 0.0 if _spot != null else 0.6
+		visual.transparency = 0.0 if _spot != null else LOOSE_FADE
 
 
 ## The move that sits a held driver in the seat pointed at, or null. The nearest
@@ -418,6 +530,13 @@ func _show_held() -> void:
 func _show_placed() -> void:
 	_message.text = ""
 	_fill($Placed, build.parts)
+	_raised_lumps.clear()
+	var lying: Array[CarData.Part] = []
+	for i in loose.size():
+		lying.append_array(_raised(i))
+	_fill(_loose_view, lying)
+	for visual: PartVisual in _loose_view.get_children():
+		visual.transparency = LOOSE_FADE
 	_driver = null
 	for part in build.parts:
 		if part.spec.role == "driver" and LDrawLibrary.is_installed():
@@ -614,6 +733,7 @@ func _build_interface() -> void:
 	ball.material = paint
 	_balance.mesh = ball
 	add_child(_balance)
+	add_child(_loose_view)
 	var circuits := MenuButton.new()
 	circuits.text = "Track: " + Track.chosen
 	circuits.flat = false
@@ -635,17 +755,43 @@ func _build_interface() -> void:
 
 	_message.position = Vector2(16, 56)
 	_report.position = Vector2(16, 88)
-	var help := Label.new()
-	help.text = "Click or drag: move part\n" \
-			+ "A, D: turn part\n" \
-			+ "Delete: remove part\n" \
+	_help.toggle_mode = true
+	_help.text = "Help"
+	_help.focus_mode = Control.FOCUS_NONE
+	bar.add_child(_help)
+	var help := PanelContainer.new()
+	help.theme = tray_theme()
+	help.visible = false
+	help.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	help.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	help.position += Vector2(16, -16)
+	help.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var keys := Label.new()
+	keys.text = "PARTS\n" \
+			+ "Click or drag: move a part\n" \
+			+ "Click the floor: put it down\n" \
+			+ "Shift-click: copy a part\n" \
+			+ "A, D: turn it\n" \
+			+ "Delete: remove it\n" \
+			+ "Cmd-Z: undo\n\n" \
+			+ "CAMERA\n" \
 			+ "Drag space: look\n" \
 			+ "Scroll: up, down\n" \
-			+ "Pinch, Shift-scroll: zoom"
-	help.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	help.offset_left = 16
-	help.offset_top = -196
-	for label: Label in [_message, _report, help]:
+			+ "Pinch, Shift-scroll: zoom\n\n" \
+			+ "H: help"
+	keys.add_theme_font_size_override("font_size", LABEL_FONT_SIZE)
+	var edge := MarginContainer.new()
+	for side: String in ["left", "top", "right", "bottom"]:
+		edge.add_theme_constant_override("margin_" + side, 12)
+	edge.add_child(keys)
+	help.add_child(edge)
+	layer.add_child(help)
+	_help.toggled.connect(func(is_shown: bool) -> void: help.visible = is_shown)
+	if not SavedGame.seen_help:
+		_help.button_pressed = true
+		SavedGame.seen_help = true
+		SavedGame.save()
+	for label: Label in [_message, _report]:
 		label.add_theme_constant_override("outline_size", 8)
 		label.add_theme_color_override("font_outline_color", Color(0.1, 0.15, 0.25))
 		label.add_theme_font_size_override("font_size", LABEL_FONT_SIZE)

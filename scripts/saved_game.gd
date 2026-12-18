@@ -16,6 +16,8 @@ static var old_root := "user://"
 static var folder := ""
 ## Whether a crash ends the race, or the car is rebuilt.
 static var is_mean := false
+## Whether the garage has shown its help in this game.
+static var seen_help := false
 ## How many races have been won on each circuit.
 static var wins: Dictionary[String, int] = {}
 
@@ -38,9 +40,10 @@ static func start(driver: DriverDesign, mean: bool) -> void:
 	folder = root + "%s %d/" % [name, number]
 	DirAccess.make_dir_recursive_absolute(folder + CARS)
 	is_mean = mean
+	seen_help = false
 	wins = {}
 	driver.save_as_player()
-	_save()
+	save()
 	use(folder)
 
 
@@ -48,8 +51,9 @@ static func use(game: String) -> void:
 	folder = game
 	var found := _read(game)
 	is_mean = found.is_mean
+	seen_help = found.seen_help
 	wins = found.wins
-	_save()
+	save()
 	LDrawLibrary.forget(DriverDesign.player)
 	Garage.car_path = ""
 
@@ -64,7 +68,7 @@ static func describe(game: String) -> Dictionary:
 
 static func add_win(circuit: String) -> void:
 	wins[circuit] = wins.get(circuit, 0) + 1
-	_save()
+	save()
 
 
 ## Keeps a car's best laps when its name changes.
@@ -105,12 +109,14 @@ static func _read(game: String) -> Dictionary:
 		for circuit in file.get_section_keys("wins"):
 			found[circuit] = file.get_value("wins", circuit)
 	return {"is_mean": file.get_value("game", "is_mean", false),
+			"seen_help": file.get_value("game", "seen_help", false),
 			"played": file.get_value("game", "played", 0.0), "wins": found}
 
 
-static func _save() -> void:
+static func save() -> void:
 	var file := ConfigFile.new()
 	file.set_value("game", "is_mean", is_mean)
+	file.set_value("game", "seen_help", seen_help)
 	file.set_value("game", "played", Time.get_unix_time_from_system())
 	for circuit in wins:
 		file.set_value("wins", circuit, wins[circuit])
