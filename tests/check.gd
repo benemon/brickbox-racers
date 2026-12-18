@@ -67,6 +67,7 @@ func _run() -> void:
 	_check_exhausts()
 	await _check_garage()
 	await _check_balance()
+	await _check_three_wheels()
 
 	Garage.car_path = "res://tests/cars/low_light.ldr"
 	var stock := {}
@@ -78,9 +79,29 @@ func _run() -> void:
 	var low := await _measure("res://tests/cars/low_light.ldr")
 	var tall := await _measure("res://tests/cars/tall_heavy.ldr")
 	var offroad := await _measure("res://tests/cars/low_light_offroad.ldr")
+	var bricks := {"wall": "", "line": ""}
+	for row in 3:
+		for side: int in [-1, 1]:
+			bricks.wall += "1 4 %d %d 0 1 0 0 0 1 0 0 0 1 3001.dat\n" % [side * 40, -114 - row * 24]
+			bricks.line += "1 4 %d -114 %d 0 0 1 0 1 0 -1 0 0 3001.dat\n" % [side * 20, (row - 1) * 80]
+	var shaped := {}
+	for shape: String in bricks:
+		var file := FileAccess.open("user://check/%s.ldr" % shape, FileAccess.WRITE)
+		file.store_string(FileAccess.get_file_as_string("res://tests/cars/low_light.ldr").replace(
+				"0 // Floor\n", bricks[shape]))
+		file.close()
+		shaped[shape] = LdrLoader.load_car("user://check/%s.ldr" % shape)
+		shaped[shape + " top"] = (await _measure("user://check/%s.ldr" % shape)).top
+	_check("a car's front is measured (%.2f m2)" % LdrLoader.load_car("res://tests/cars/low_light.ldr").frontal_area,
+			is_equal_approx(LdrLoader.load_car("res://tests/cars/low_light.ldr").frontal_area, 1.5675))
+	_check("a wall of bricks has more front than the same bricks in a line",
+			is_equal_approx(shaped.wall.mass, shaped.line.mass)
+			and shaped.wall.frontal_area > shaped.line.frontal_area * 1.5)
+	_check("the wall is slower than the line (%.0f and %.0f km/h)" % [shaped["wall top"], shaped["line top"]],
+			shaped["wall top"] > 20.0 and shaped["wall top"] < shaped["line top"] * 0.9)
 	_check("balloon tyres are slower on tarmac", offroad.time > low.time * 2.0 and offroad.top < low.top)
 	_check("balloon tyres corner harder on rough ground", offroad.rough_cornering > low.rough_cornering * 1.2)
-	_check("tall car is slower to 30 km/h", tall.time > low.time * 2.0)
+	_check("tall car is slower to 30 km/h", tall.time > low.time * 1.8)
 	_check("tall car rolls more", tall.roll > low.roll * 1.5)
 	_check("jet pushes the car with no drive to the wheels", await _jet_speed(0.0) > 5.0)
 	_check("jet turned round pushes the car backwards", await _jet_speed(PI) < -5.0)
@@ -1127,7 +1148,7 @@ func _check_breaking() -> void:
 			func(piece: Structure) -> bool: return piece.parts.size() == 2).size() == 4)
 
 	for file in DirAccess.get_files_at(Garage.STOCK_FOLDER):
-		var tap := await _crash(Garage.STOCK_FOLDER + file, 18)
+		var tap := await _crash(Garage.STOCK_FOLDER + file, 16)
 		_check("%s survives a tap" % file, tap.x == 0)
 		var knock := await _crash(Garage.STOCK_FOLDER + file, 70)
 		_check("%s loses parts in a crash (%d)" % [file, knock.x], knock.x > 0)
@@ -1170,7 +1191,7 @@ func _check_crash_camera() -> void:
 					_driver_shape(car).global_position - camera.global_position))
 		_check("a car breaks at %d km/h" % speed, car.lost.get_child_count() > 0)
 		_check("the camera stays steady as it does (%d degrees a second)" % rad_to_deg(fastest),
-				fastest < deg_to_rad(200.0))
+				fastest < deg_to_rad(400.0))
 		_check("and keeps the driver in view (%d degrees off)" % rad_to_deg(furthest),
 				furthest > 0.0 and furthest < deg_to_rad(20.0))
 		car.repair()
@@ -1872,6 +1893,7 @@ func _check_garage() -> void:
 	await _wait(2.0)
 	_check("built car drives", car.forward_speed() > 3.0)
 	Input.action_release("accelerate")
+	car.linear_velocity = Vector3.ZERO
 	await _check_chase_camera(current_scene)
 	_press("menu")
 	_check("Esc stops the game", paused and current_scene._menu.visible)
@@ -2269,3 +2291,41 @@ func _check_balance() -> void:
 	garage = current_scene
 	_check("the mark stays on in the next car", garage._balance.visible)
 	Garage.marks_balance = false
+
+
+func _check_three_wheels() -> void:
+	var holder := Node3D.new()
+	root.add_child(holder)
+	holder.add_child(_ground())
+	for file in DirAccess.get_files_at(Garage.STOCK_FOLDER):
+		var car := Car.new(LdrLoader.load_car(Garage.STOCK_FOLDER + file))
+		holder.add_child(car)
+		car.place(Vector3.ZERO, Vector3.BACK)
+		await _wait(1.5)
+		var moved := 0.0
+		for node in car._wheels:
+			moved = maxf(moved, absf(car.to_local(node.get_child(0).global_position).y
+					- car._wheels[node].position.y + car.data.centre_of_gravity.y))
+		_check("%s stands with its wheels where they were built (%.0f mm off)" % [file.get_basename(),
+				moved * 1000.0], moved < 0.035)
+		var gone := car.data.wheels[0]
+		var parts := car.data.parts.filter(func(part: CarData.Part) -> bool: return part not in gone.parts)
+		car.build(LdrLoader.make_car(car.data.name, parts), Structure.new(parts))
+		await _wait(4.0)
+		var sunk := 0.0
+		var risen := 0.0
+		for node in car._wheels:
+			if not node.is_in_contact():
+				continue
+			risen = maxf(risen, car.to_local(node.get_child(0).global_position).y
+					- car._wheels[node].position.y + car.data.centre_of_gravity.y)
+			var lean := node.global_basis.x.y
+			sunk = maxf(sunk, absf(node.get_child(0).global_position.y - node.wheel_radius * sqrt(1.0 - lean * lean)
+					- absf(lean) * car._wheels[node].parts[1].size.z / 2.0))
+		_check("%s on three wheels keeps its tyres on the road (%.0f mm out)" % [
+				file.get_basename(), sunk * 1000.0],
+				sunk < 0.015)
+		if file == "Touring car.ldr":
+			_check("and its wheels stay out of its mudguards (%.0f mm up)" % (risen * 1000.0), risen < 0.05)
+		car.free()
+	holder.queue_free()

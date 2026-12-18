@@ -15,7 +15,7 @@ const LABEL_FONT_SIZE := 20
 ## look at the car from underneath.
 const FLOOR := 144.0
 const LIFT_LEAST := 24.0
-const BALANCE_RADIUS := 0.09
+const BALANCE_RADIUS := 0.16
 ## Half the size of the space clear of furniture, and its height, in metres.
 const ROOM := Vector3(6.7, 6.2, 6.7)
 ## The doorway the camera can leave by: half its width, its height, and how far out
@@ -605,7 +605,7 @@ func _build_interface() -> void:
 	ball.radius = BALANCE_RADIUS
 	ball.height = BALANCE_RADIUS * 2.0
 	var paint := StandardMaterial3D.new()
-	paint.albedo_color = Color.YELLOW
+	paint.albedo_color = Color(Color.YELLOW, 0.6)
 	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	paint.no_depth_test = true
 	# Drawn after the car, or the car would cover it.

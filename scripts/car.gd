@@ -19,10 +19,16 @@ const FULL_FORCE_SPEED := 8.0
 const REVERSE_POWER := 0.5
 const REVERSE_TOP_SPEED := 6.0
 const BRAKE_PER_KG := 0.02
-const DRAG := 0.11
+## Newtons on each square metre of the car's front at 1 m/s. Drag grows with the
+## square of speed.
+const AIR := 2.6
 ## 0 means cornering never tips the car, 1 is the full tipping force.
 const ROLL_INFLUENCE := 0.2
 const SUSPENSION_TRAVEL := 0.12
+const SPRING := 60.0
+## A spring squeezed this many times further than the standing car squeezes it starts
+## to stiffen, so a wheel carrying more than its share stays out of the mudguard.
+const FIRM_FROM := 1.2
 ## How far a wheel's solid core stops short of the tread, so that it stays off the
 ## ground when the car squats.
 const GROUND_CLEARANCE := 0.18
@@ -60,7 +66,8 @@ func _init(car_data: CarData) -> void:
 		_middle += wheel.position.z / _whole.wheels.size()
 	center_of_mass_mode = CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = Vector3.ZERO
-	linear_damp = DRAG
+	linear_damp_mode = DAMP_MODE_REPLACE
+	linear_damp = 0.0
 	can_sleep = false
 	add_child(lost)
 	road.stream = Sounds.stream("road").get_stream(0)
@@ -140,8 +147,36 @@ func _ready() -> void:
 	road.play(randf() * road.stream.get_length())
 
 
+## The engine measures down to the road from a wheel's radius above the top of its
+## spring, and scales the answer as if from the top. That sinks the tyre into the road
+## as the spring is squeezed, so the tyre is drawn back up by as much.
+func _process(_delta: float) -> void:
+	for node in _wheels:
+		var reach := node.wheel_rest_length + node.wheel_radius
+		var length := _top(node) - node.position.y
+		var to_road := (length + node.wheel_radius) * (reach + node.wheel_radius) / reach - node.wheel_radius
+		var sunk := length + node.wheel_radius - to_road if node.is_in_contact() else 0.0
+		# A leaning wheel stands on the edge of its tyre.
+		sunk += absf(node.global_basis.x.y) * _wheels[node].parts[1].size.z / 2.0 if node.is_in_contact() else 0.0
+		node.get_child(0).position = node.basis.inverse() * Vector3.UP * sunk
+
+
+## How far the standing car squeezes each spring, as the engine reckons it.
+func _standing() -> float:
+	return ProjectSettings.get_setting("physics/3d/default_gravity") / (_whole.wheels.size() * SPRING)
+
+
+## The height of the top of a wheel's spring. The wheel sits where it was built when the
+## car stands on all its wheels, so the top is above that by the spring less the squeeze,
+## which the engine reckons short by this ratio.
+func _top(node: VehicleWheel3D) -> float:
+	var ratio := (node.wheel_rest_length + node.wheel_radius) / (node.wheel_rest_length + node.wheel_radius * 2.0)
+	return _wheels[node].position.y - data.centre_of_gravity.y + SUSPENSION_TRAVEL - _standing() / ratio
+
+
 func _physics_process(delta: float) -> void:
 	_apply_tyres()
+	apply_central_force(-linear_velocity * linear_velocity.length() * AIR * _whole.frontal_area)
 	_sound_road(delta)
 	_drive(delta)
 	_recover_if_tipped(delta)
@@ -153,6 +188,8 @@ func _apply_tyres() -> void:
 		var wheel := _wheels[node]
 		var on_tarmac := Track.is_tarmac(node.global_position)
 		node.wheel_friction_slip = wheel.grip_tarmac if on_tarmac else wheel.grip_rough
+		var squeezed := node.wheel_rest_length - (_top(node) - node.position.y)
+		node.suspension_stiffness = SPRING * maxf(1.0, squeezed / (_standing() * FIRM_FROM)) ** 3
 		if node.is_in_contact():
 			resistance += wheel.rolling_resistance / _wheels.size()
 	# Fades out below 1 m/s so it cannot push a stopped car backwards.
@@ -243,24 +280,27 @@ func place(where: Vector3, heading: Vector3) -> void:
 func _add_wheel(wheel: CarData.Wheel, is_front: bool) -> void:
 	var node := VehicleWheel3D.new()
 	node.wheel_rest_length = SUSPENSION_TRAVEL
-	node.position = wheel.position - data.centre_of_gravity + Vector3.UP * SUSPENSION_TRAVEL
 	node.wheel_radius = wheel.radius
+	_wheels[node] = wheel
+	node.position = wheel.position - data.centre_of_gravity
+	node.position.y = _top(node)
 	node.wheel_roll_influence = ROLL_INFLUENCE
 	node.suspension_travel = SUSPENSION_TRAVEL
-	node.suspension_stiffness = 60.0
+	node.suspension_stiffness = SPRING
 	node.damping_compression = 3.0
 	node.damping_relaxation = 4.0
 	node.suspension_max_force = mass * 40.0
 	node.use_as_steering = is_front
 	node.use_as_traction = not is_front
+	var drawn := Node3D.new()
+	node.add_child(drawn)
 	for part in wheel.parts:
 		var visual := PartVisual.new(part)
 		visual.position -= wheel.position
 		# The engine mirrors wheel nodes along Z as it moves them, so mirror back.
 		visual.transform = Transform3D.FLIP_Z * visual.transform
-		node.add_child(visual)
+		drawn.add_child(visual)
 	add_child(node)
-	_wheels[node] = wheel
 	var cylinder := CylinderShape3D.new()
 	cylinder.radius = maxf(wheel.radius - GROUND_CLEARANCE, 0.05)
 	cylinder.height = wheel.parts[1].size.z

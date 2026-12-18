@@ -8,7 +8,7 @@ const FOLDER := "res://sounds/"
 const VOLUMES: Dictionary[String, float] = {
 	"attach": -8.0, "detach": -8.0, "rummage": -14.0,
 	"hammer": -7.0, "tinker": -6.0, "drill": -10.0, "step": -12.0,
-	"drop": -2.0, "crash": 0.0, "pour": 0.0, "road": -4.0,
+	"drop": -2.0, "crash": 0.0, "pour": 0.0, "road": -5.5,
 }
 
 ## The bus with the echo of a big room, and what is heard through it.

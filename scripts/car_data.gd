@@ -34,6 +34,8 @@ var parts: Array[Part] = []
 var wheels: Array[Wheel] = []
 var mass := 0.0
 var centre_of_gravity := Vector3.ZERO
+## Square metres, as seen from the front.
+var frontal_area := 0.0
 ## Watts.
 var engine_power := 0.0
 ## Newtons, from jets.

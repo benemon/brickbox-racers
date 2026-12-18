@@ -5,6 +5,8 @@ extends RefCounted
 const CATALOGUE_PATH := "res://data/parts.json"
 ## One stud (20 LDU) is 0.25 m.
 const METRES_PER_LDU := 0.0125
+## LDU. The squares a car's front is counted in.
+const FRONT_CELL := 2.0
 const KG_PER_GRAM := 10.0
 ## Furthest a tyre's origin may be from its wheel's origin, in metres.
 const TYRE_REACH := 10.0 * METRES_PER_LDU
@@ -151,6 +153,13 @@ static func _add_totals(car: CarData) -> void:
 		car.fuel_capacity += part.spec.get("fuel_capacity", 0.0)
 	if car.mass > 0.0:
 		car.centre_of_gravity = moment / car.mass
+	var seen: Dictionary[Vector2i, bool] = {}
+	for part in car.parts:
+		for box in Build.solids(part):
+			for x in range(floori(box.position.x / FRONT_CELL), ceili(box.end.x / FRONT_CELL)):
+				for y in range(floori(box.position.y / FRONT_CELL), ceili(box.end.y / FRONT_CELL)):
+					seen[Vector2i(x, y)] = true
+	car.frontal_area = seen.size() * (FRONT_CELL * METRES_PER_LDU) ** 2
 
 
 static func _pair_wheels(car: CarData) -> void:
