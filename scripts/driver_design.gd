@@ -11,6 +11,8 @@ const SITTING := "1 0 0 0 0 1 0 -1 0"
 
 ## The player's own driver: a file in the saved game, and its part ID in a car.
 static var player := "player 1.ldr"
+## The part IDs of drivers from other saved games, one for each player in Rivals.
+const GUESTS: Array[String] = ["rival 1.ldr", "rival 2.ldr"]
 
 var name := ""
 var _lines: PackedStringArray = []

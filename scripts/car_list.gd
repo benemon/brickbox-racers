@@ -56,6 +56,21 @@ func refresh() -> void:
 
 
 func _make_card(path: String) -> PictureButton:
+	var card := picture(path, _cards)
+	card.gui_input.connect(func(event: InputEvent) -> void:
+		if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
+			return
+		var on_name: bool = event.position.y > card.size.y - NAME_HEIGHT
+		if event.pressed and event.double_click and not on_name:
+			card.button_pressed = true
+			ask_to_load()
+		elif not event.pressed and on_name and card.button_pressed and _can_change(path):
+			start_renaming())
+	return card
+
+
+## A picture of a car to pick, one of a group.
+static func picture(path: String, group: ButtonGroup) -> PictureButton:
 	var visual := Node3D.new()
 	var box := AABB()
 	for part in LdrLoader.read(path).parts:
@@ -67,20 +82,9 @@ func _make_card(path: String) -> PictureButton:
 	card.tooltip_text = card.text
 	card.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	card.toggle_mode = true
-	card.button_group = _cards
+	card.button_group = group
 	card.set_meta("path", path)
-	card.draw.connect(func() -> void:
-		if card.button_pressed:
-			card.draw_rect(Rect2(Vector2.ZERO, card.size).grow(-2.0), Color(0.1, 0.15, 0.25), false, 4.0))
-	card.gui_input.connect(func(event: InputEvent) -> void:
-		if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
-			return
-		var on_name: bool = event.position.y > card.size.y - NAME_HEIGHT
-		if event.pressed and event.double_click and not on_name:
-			card.button_pressed = true
-			ask_to_load()
-		elif not event.pressed and on_name and card.button_pressed and _can_change(path):
-			start_renaming())
+	Plate.show_selected(card)
 	return card
 
 

@@ -35,7 +35,8 @@ static func catalogue() -> Dictionary:
 		for file in DirAccess.get_files_at(LDrawLibrary.DRIVERS):
 			var title := FileAccess.get_file_as_string(LDrawLibrary.DRIVERS + file).get_slice("\n", 0)
 			_catalogue[file] = driver.merged({"label": title.trim_prefix("0 ")})
-		_catalogue[DriverDesign.player] = driver.merged({"label": "Driver"})
+		for id: String in [DriverDesign.player] + DriverDesign.GUESTS:
+			_catalogue[id] = driver.merged({"label": "Driver"})
 	return _catalogue
 
 

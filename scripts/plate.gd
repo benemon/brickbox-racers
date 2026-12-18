@@ -88,6 +88,13 @@ static func tile(is_lit: bool) -> StyleBoxFlat:
 	return box
 
 
+## Outlines a tile while it is the one picked.
+static func show_selected(card: Button) -> void:
+	card.draw.connect(func() -> void:
+		if card.button_pressed:
+			card.draw_rect(Rect2(Vector2.ZERO, card.size).grow(-2.0), Color(0.1, 0.15, 0.25), false, 4.0))
+
+
 ## Draws the light on the edges of a tile, and a soft shine across it.
 static func shine(on: Control) -> void:
 	var far := on.size - Vector2.ONE

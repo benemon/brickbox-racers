@@ -8,7 +8,9 @@ const KEYS := "W, S or triggers: accelerate, brake\nA, D or left stick: steer\nD
 const START := 4.0
 ## In Rivals, for each player: what their keys' names end in, their lane, and the colour
 ## of their dot on the map.
-const SIDES: Array[Array] = [["_1", 2.8, Color.RED], ["_2", -2.8, Color.DODGER_BLUE]]
+const SIDES: Array[Array] = [["_1", 2.8, Color.RED], ["_2", -2.8, Color.MAGENTA]]
+## How far behind their usual places computer cars start in Rivals, in metres.
+const BEHIND_PLAYERS := 7.0
 const RIVALS_KEYS := "Left player: W, S, A, D\nRight player: arrow keys\nOr a controller each"
 ## The speed that a test drive times the car to, in km/h.
 const SPRINT := 50.0
@@ -26,8 +28,12 @@ const WAY_OUT := AABB(Vector3(-1.5, 0, -3), Vector3(3, 2, 19))
 
 static var mode := Mode.RACE
 static var race_laps := 3
-## The car of each player in Rivals.
+## The car of each player in Rivals, and the saved game their driver is from. With no
+## game, the car comes as it is.
 static var rivals_cars: Array[String] = ["res://cars/Rally car.ldr", "res://cars/Touring car.ldr"]
+static var rivals_games: Array[String] = ["", ""]
+static var rivals_mean := false
+static var rivals_computers := 0
 
 ## One, or two in Rivals. The left half of the screen is first.
 var players: Array[Player] = []
@@ -65,7 +71,7 @@ func _ready() -> void:
 		_add_halves()
 	else:
 		var start := Transform3D.IDENTITY if mode == Mode.TEST_DRIVE else Track.at(-START)
-		_add_player(self, Garage.car_path, start, Color.RED)
+		_add_player(self, LdrLoader.load_car(Garage.car_path), start, Color.RED)
 		_best_laps.load(SavedGame.folder + SavedGame.BEST_LAPS)
 		players[0].laps.best = _best_laps.get_value(Track.name, players[0].car.data.name, 0.0)
 	_add_menu()
@@ -84,14 +90,24 @@ func _add_halves() -> void:
 	for i in SIDES.size():
 		var half := HalfScreen.new()
 		row.add_child(half)
-		_add_player(half.view, rivals_cars[i], Track.at(-START, SIDES[i][1]), SIDES[i][2])
+		_add_player(half.view, _rivals_car(i), Track.at(-START, SIDES[i][1]), SIDES[i][2])
 		players[i].car.keys = SIDES[i][0]
 
 
+func _rivals_car(side: int) -> CarData:
+	var car := LdrLoader.load_car(rivals_cars[side])
+	if rivals_games[side].is_empty():
+		return car
+	var driver := DriverDesign.GUESTS[side]
+	LDrawLibrary.guests[driver] = rivals_games[side] + DriverDesign.player
+	LDrawLibrary.forget(driver)
+	return LdrLoader.make_car(car.name, Garage.with_driver(car.parts, driver))
+
+
 ## "screen" is what their view is drawn in.
-func _add_player(screen: Node, car_path: String, start: Transform3D, dot: Color) -> void:
+func _add_player(screen: Node, car: CarData, start: Transform3D, dot: Color) -> void:
 	var player: Player = load("res://scenes/player.tscn").instantiate()
-	player.car = Racer.new(LdrLoader.load_car(car_path))
+	player.car = Racer.new(car)
 	player.car.along = -START
 	player.race = race
 	_add_car(player.car, start)
@@ -117,7 +133,7 @@ func _add_menu() -> void:
 ## The button that leaves the track: its caption, colour and what it does.
 func way_back() -> Array:
 	if mode == Mode.RIVALS:
-		return ["Main menu", "4", get_tree().change_scene_to_file.bind("res://scenes/main_menu.tscn")]
+		return ["Rivals menu", "4", get_tree().change_scene_to_file.bind("res://scenes/rivals.tscn")]
 	return ["Garage", "4", get_tree().change_scene_to_file.bind("res://scenes/garage.tscn")]
 
 
@@ -264,14 +280,16 @@ func _start_race() -> void:
 	race.is_mean = players[0].car.keeps_damage
 	for player in players:
 		race.racers.append(player.car)
-	for i in Racer.count if mode == Mode.RACE else 0:
+	for i in Racer.count if mode == Mode.RACE else rivals_computers:
 		var racer := Racer.new(LdrLoader.load_car(Racer.FOLDER + DirAccess.get_files_at(Racer.FOLDER)[i]))
 		racer.lane = Racer.GRID[i][0]
-		racer.along = -Racer.GRID[i][1]
+		racer.along = -Racer.GRID[i][1] - (BEHIND_PLAYERS if mode == Mode.RIVALS else 0.0)
 		racer.pace = Racer.GRID[i][2]
 		_add_car(racer, Track.at(racer.along, racer.lane))
-		players[0].map.cars[racer as Car] = Racer.GRID[i][3]
 		race.racers.append(racer)
+		for player in players:
+			player.map.cars[racer as Car] = Racer.GRID[i][3]
+	# Each map lists its own player first, so that their dot is drawn on top.
 	for player in players:
 		for other in players:
 			player.map.cars[other.car as Car] = other.map.cars[other.car as Car]
@@ -281,7 +299,7 @@ func _start_race() -> void:
 
 
 func _add_car(racer: Racer, spot: Transform3D) -> void:
-	racer.keeps_damage = SavedGame.is_mean and mode in [Mode.RACE, Mode.TIME_TRIAL]
+	racer.keeps_damage = rivals_mean if mode == Mode.RIVALS else SavedGame.is_mean and mode != Mode.TEST_DRIVE
 	add_child(racer)
 	racer.place(spot.origin, spot.basis.z)
 	if LDrawLibrary.is_installed():

@@ -6,6 +6,8 @@ const TEXT_SIZE := 26
 ## How far down each page starts, below the garage's sign.
 const TOP := 285.0
 const RULES_TEXT := "Normal: a wrecked car is rebuilt, and races on.\nMean: a wrecked car is out of the race.\nThis cannot be changed later."
+const NAME := "Brickbox Racers"
+const TAGLINE := "Build. Race. Break. Repeat."
 const CREDIT := "Music: \"Limit 70\" by Kevin MacLeod (incompetech.com)\nLicensed under Creative Commons: By Attribution 4.0"
 
 ## A driver who has just been made, for a new game that still needs its rules.
@@ -42,11 +44,12 @@ func _forget_driver() -> void:
 
 
 func show_first() -> void:
-	_start_page("Brick racer")
+	_start_page(NAME)
 	_add("Single player", "14", show_single_player)
 	_add("Rivals", "1", _play_rivals)
 	_add("Settings", "25", show_settings)
 	_add("Quit", "4", get_tree().quit)
+	_add_text(TAGLINE)
 
 
 func show_single_player() -> void:
@@ -57,14 +60,14 @@ func show_single_player() -> void:
 	_add("New game", "14", _new_game)
 	if not games.is_empty():
 		_add("Load game", "1", show_games)
-	_add("Back", "71", show_first)
+	_add("Back", "4", show_first)
 
 
 func show_rules() -> void:
 	_start_page("Rules")
 	_add("Normal", "2", _start_game.bind(false))
 	_add("Mean", "4", _start_game.bind(true))
-	_add("Back", "71", _forget_driver)
+	_add("Back", "4", _forget_driver)
 	_add_text(RULES_TEXT)
 
 
@@ -96,7 +99,7 @@ func show_games() -> void:
 		delete.text = "Delete"
 		delete.pressed.connect(show_delete.bind(game, found.driver))
 		entry.add_child(delete)
-	_add("Back", "71", show_single_player)
+	_add("Back", "4", show_single_player)
 
 
 func show_delete(game: String, driver: DriverDesign) -> void:
@@ -109,7 +112,7 @@ func show_delete(game: String, driver: DriverDesign) -> void:
 			show_single_player()
 		else:
 			show_games())
-	_add("Back", "71", show_games)
+	_add("Back", "4", show_games)
 
 
 func show_settings() -> void:
@@ -121,7 +124,7 @@ func show_settings() -> void:
 	_add("Window" if Settings.is_full_screen else "Fullscreen", "1", func() -> void:
 		Settings.change(get_window(), not Settings.is_full_screen, Settings.has_music)
 		show_settings())
-	_add("Back", "71", show_first)
+	_add("Back", "4", show_first)
 	_add_text(CREDIT)
 
 
@@ -135,7 +138,8 @@ func _start_page(title: String) -> void:
 	_page.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_page.offset_top = TOP
 	_middle.add_child(_page)
-	var heading := BrickButton.new(title, "15", Callable(), 1.6)
+	var heading := BrickButton.new(title, "15", Callable(), 1.6,
+			BrickButton.TITLE_STUDS if title == NAME else BrickButton.STUDS)
 	heading.name = "Title"
 	heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_page.add_child(heading)
@@ -186,8 +190,7 @@ func _start_game(mean: bool) -> void:
 
 
 func _play_rivals() -> void:
-	Main.mode = Main.Mode.RIVALS
-	get_tree().change_scene_to_file("res://scenes/main.tscn")
+	get_tree().change_scene_to_file("res://scenes/rivals.tscn")
 
 
 func _play(game: String) -> void:

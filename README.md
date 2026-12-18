@@ -1,4 +1,6 @@
-# Brick Racer
+# Brickbox Racers
+
+Build. Race. Break. Repeat.
 
 A small racing game where the way a car is built affects how it drives.
 Needs Godot 4.8. Run it with `godot --path .`
@@ -48,8 +50,11 @@ right corner shows every car; yours is red. The look, scroll and zoom controls w
 there too.
 
 Rivals, on the main menu, is a race for two on one screen, each with their own half.
-The left player drives with W/A/S/D or the first controller, the right with the arrow keys
-or the second. Nothing from it is kept in a saved game.
+Each player picks a ready-made car with its driver, or a saved game: its driver then
+takes any of its cars or the ready-made ones. The track, laps, rules and up to three
+computer cars are picked for each race. The left player drives with W/A/S/D or the first
+controller, the right with the arrow keys or the second. Nothing from it is kept in a
+saved game.
 
 A race is against one to three rivals, over the number of laps picked in the garage. The
 big number is your place. The first three home stand on the podium. A time trial has
@@ -67,7 +72,7 @@ race restarts, and a rival that cannot move for 10 seconds is out too. Smashed s
 never changes. `STUD_HOLD` in `scripts/structure.gd` sets how strong a stud is.
 
 Cars are LDraw `.ldr` files. On a Mac, each game is a folder in
-`~/Library/Application Support/Godot/app_userdata/Brick Racer/games/`, with its cars in
+`~/Library/Application Support/Godot/app_userdata/Brickbox Racers/games/`, with its cars in
 `cars/`. Cars saved before there were games are copied into the first one.
 
 ## Rivals

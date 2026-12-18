@@ -29,6 +29,8 @@ class Model:
 static var _models: Dictionary[String, Model] = {}
 static var _meshes: Dictionary[String, ArrayMesh] = {}
 static var _colours: Dictionary[String, Color] = {}
+## Where to find the drivers that are not in the library or the game being played, by file.
+static var guests: Dictionary[String, String] = {}
 
 
 static func is_installed() -> bool:
@@ -171,6 +173,8 @@ static func _add(to: Model, code: String, triangles: PackedVector3Array) -> void
 
 
 static func text(file: String) -> String:
+	if guests.has(file):
+		return FileAccess.get_file_as_string(guests[file])
 	for folder: String in [ROOT + "parts/", ROOT + "p/", DRIVERS, SavedGame.folder, Circuit.FOLDER]:
 		if FileAccess.file_exists(folder + file):
 			return FileAccess.get_file_as_string(folder + file)

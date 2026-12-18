@@ -254,7 +254,7 @@ func open(path: String) -> void:
 		# Work on a copy, under a new name.
 		car_path = ""
 		_name_box.text = _unused_name(_name_box.text)
-	_set_parts(_with_own_driver(LdrLoader.load_car(path).parts))
+	_set_parts(with_driver(LdrLoader.load_car(path).parts, DriverDesign.player))
 
 
 func rename_car(path: String, to: String) -> void:
@@ -287,15 +287,15 @@ func delete_car(path: String) -> void:
 		_start_new()
 
 
-## The player drives every car they open, in place of whoever was in it.
-func _with_own_driver(parts: Array[CarData.Part]) -> Array[CarData.Part]:
+## A car with this driver in place of whoever was in it.
+static func with_driver(parts: Array[CarData.Part], id: String) -> Array[CarData.Part]:
 	var result: Array[CarData.Part] = []
 	var is_driven := false
 	for part in parts:
 		if part.spec.role != "driver":
 			result.append(part)
 		elif not is_driven:
-			result.append(LdrLoader.make_part(DriverDesign.player, "16", part.placement))
+			result.append(LdrLoader.make_part(id, "16", part.placement))
 			is_driven = true
 	return result
 

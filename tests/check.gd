@@ -335,6 +335,13 @@ func _check_saved_games() -> void:
 	change_scene_to_file("res://scenes/main_menu.tscn")
 	await _wait(0.1)
 	_check("the menu's captions fit their bricks", current_scene.find_children("*", "BrickButton", true, false).size() == 5)
+	var title: BrickButton = current_scene.find_child("Title", true, false)
+	_check("the menu shows the game's name, on a longer brick, and its tagline",
+			ProjectSettings.get_setting("application/config/name") == MainMenu.NAME
+			and MainMenu.NAME.length() <= BrickButton.TITLE_STUDS - 1
+			and title.custom_minimum_size.x > BrickButton.SIZE.x * 1.6
+			and current_scene.find_children("*", "Label", true, false).any(
+					func(label: Label) -> bool: return label.text == MainMenu.TAGLINE))
 	_menu_button(current_scene, "Single player").pressed.emit()
 	_check("a single player can go on with a game, or start or load one", ["Continue", "New game", "Load game"].all(
 			func(caption: String) -> bool: return current_scene.find_child(caption, true, false) != null))
@@ -830,7 +837,7 @@ func _tiles_overlap(a: Transform3D, b: Transform3D) -> bool:
 
 func _check_brick_buttons() -> void:
 	for caption: String in ["Resume", "Rebuild", "Rebuild left", "Rebuild right", "Restart", "Garage",
-			"Main menu", "Podium", "Race again",
+			"Main menu", "Rivals menu", "Podium", "Race again", "Start", "Back",
 			"Single player"]:
 		var made_of := Array(BrickButton._bricks(caption, "4").split("\n", false)).map(
 				func(line: String) -> String: return line.get_slice(" ", 14).trim_suffix(".dat"))
@@ -1138,7 +1145,7 @@ func _check_breaking() -> void:
 func _check_crash_camera() -> void:
 	Garage.car_path = "res://tests/cars/tall_heavy.ldr"
 	Main.mode = Main.Mode.TEST_DRIVE
-	for speed: float in [60.0, 90.0]:
+	for speed: float in [70.0, 90.0]:
 		var world: Main = load("res://scenes/main.tscn").instantiate()
 		root.add_child(world)
 		var car := world.players[0].car
@@ -1245,9 +1252,58 @@ func _check_two_players() -> void:
 	_check("the podium has two drivers, on the whole screen", not LDrawLibrary.is_installed()
 			or world._podium._walkers.size() == 2 and not world._halves.visible)
 	_check("nothing is kept in a saved game", SavedGame.wins.is_empty())
-	_menu_button(world._results, "Main menu").pressed.emit()
+	_menu_button(world._results, "Rivals menu").pressed.emit()
 	await _wait(0.1)
-	_check("and back to the main menu", current_scene is MainMenu)
+	_check("and back to choosing", current_scene is RivalsSetup)
+	var setup: RivalsSetup = current_scene
+	var game := SavedGame.all()[0]
+	var mine := SavedGame.folder
+	var bare := game + SavedGame.CARS + "no driver.ldr"
+	FileAccess.open(bare, FileAccess.WRITE).store_string("1 4 0 0 0 1 0 0 0 1 0 0 0 1 3001.dat\n")
+	var built := game + SavedGame.CARS + "built.ldr"
+	DirAccess.copy_absolute(Garage.STOCK_FOLDER + "Rally car.ldr", built)
+	_check("each player picks from the ready-made cars or a saved game",
+			setup._games.all(func(row: Control) -> bool: return row.get_child_count() == SavedGame.all().size() + 1)
+			and setup._cars[0].get_child_count() == 5 and not setup._start.disabled)
+	setup.choose_game(0, game)
+	var offered := setup._cars[0].get_children().map(func(card: Button) -> String: return card.text)
+	_check("a saved game offers its cars and the ready-made ones %s" % [offered],
+			offered.size() == 6 and offered[0] == "built" and offered.has("Rally car") and setup._cars[1].get_child_count() == 5)
+	_check("a car with no driver is not offered", not offered.has("no driver"))
+	DirAccess.remove_absolute(bare)
+	DirAccess.remove_absolute(built)
+	setup.choose_car(0, Garage.STOCK_FOLDER + "Go kart.ldr")
+	setup.choose_game(1, game)
+	setup.choose_car(1, Garage.STOCK_FOLDER + "Formula 3.ldr")
+	setup.choose_game(1, "")
+	_check("a car that is no longer offered is not kept", Main.rivals_cars[1] == Garage.STOCK_FOLDER + "Formula 3.ldr")
+	for choice: Array in [["Rules", 1], ["Computer cars", 2], ["Laps", 0]]:
+		(setup.find_child(choice[0], true, false) as MenuButton).get_popup().index_pressed.emit(choice[1])
+	setup.start()
+	await _wait(0.2)
+	world = current_scene
+	left = world.players[0]
+	right = world.players[1]
+	var theirs: DriverDesign = SavedGame.describe(game).driver
+	_check("a saved game's driver takes the car picked", left.car.data.name == "Go kart"
+			and left.car.driver_id() == DriverDesign.GUESTS[0] and left.car.driver_name() == theirs.name
+			and DriverDesign.read(left.car.driver_id()).text() == theirs.text())
+	_check("a ready-made car keeps its own driver", right.car.driver_id() == "grand_prix.ldr")
+	_check("the game being played is left alone", SavedGame.folder == mine)
+	_check("the race is as chosen", world.race.is_mean and left.car.keeps_damage and world.race.laps == 1
+			and world.race.racers.size() == 4 and left.map.cars.size() == 4
+			and left.map.cars.keys()[0] == left.car and right.map.cars.keys()[0] == right.car)
+	_check("computer cars start behind the players", world.race.racers.slice(2).all(
+			func(racer: Racer) -> bool: return racer.along < left.car.along - 4.0))
+	_check("Mean leaves the rebuilding out of the menu", world._menu.find_child("Rebuild left", true, false) == null)
+	_take_off(left.car, "driver")
+	await _wait(Race.SECONDS_TO_GO + 0.5)
+	_check("a wreck puts one player out, and the other races on", world.race.outs.has(left.car)
+			and left._warning.text == "Wrecked" and world._results == null and right.car.driven_by == Racer.Hands.PLAYER)
+	Main.rivals_mean = false
+	Main.rivals_computers = 0
+	Main.race_laps = 3
+	Main.rivals_games.assign(["", ""])
 	unload_current_scene()
 	SavedGame.is_mean = false
 	Main.mode = Main.Mode.TIME_TRIAL
@@ -1591,6 +1647,9 @@ func _check_models() -> void:
 		print("SKIP: no LDraw library, so models are not checked")
 		return
 	for id: String in LdrLoader.catalogue():
+		# These are drivers from saved games, and there until Rivals has picked them.
+		if id in DriverDesign.GUESTS:
+			continue
 		var spec: Dictionary = LdrLoader.catalogue()[id]
 		var size := Vector3(spec.size[0], spec.size[1], spec.size[2]) * LdrLoader.METRES_PER_LDU
 		var centre := Vector3(spec.centre[0], -spec.centre[1], -spec.centre[2]) * LdrLoader.METRES_PER_LDU
