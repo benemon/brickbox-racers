@@ -76,7 +76,7 @@ func _ready() -> void:
 		_add_halves()
 	else:
 		var start := Transform3D.IDENTITY if mode == Mode.TEST_DRIVE else Track.at(-START)
-		_add_player(self, LdrLoader.load_car(Garage.car_path), start, Color.RED)
+		_add_player(self, Garage.kept(), start, Color.RED)
 		_best_laps.load(SavedGame.folder + SavedGame.BEST_LAPS)
 		players[0].laps.best = _best_laps.get_value(Track.name, players[0].car.data.name, 0.0)
 	_add_menu()

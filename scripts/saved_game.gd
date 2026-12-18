@@ -55,7 +55,7 @@ static func use(game: String) -> void:
 	wins = found.wins
 	save()
 	LDrawLibrary.forget(DriverDesign.player)
-	Garage.car_path = ""
+	Garage.loose.clear()
 
 
 ## The driver, rules, victories and cars of a game, to show in a list.

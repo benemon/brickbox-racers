@@ -106,7 +106,7 @@ func _show_actions() -> void:
 
 func ask_to_load() -> void:
 	var path := _selected()
-	if _garage.build.parts.is_empty():
+	if not _garage.is_changed:
 		_garage.open(path)
 	else:
 		_ask("Load", "Load %s?\nIt replaces the car in the garage. Changes since it was last saved are lost."

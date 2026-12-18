@@ -72,7 +72,7 @@ func _run() -> void:
 	await _check_loose_parts()
 	await _check_three_wheels()
 
-	Garage.car_path = "res://tests/cars/low_light.ldr"
+	_lift("res://tests/cars/low_light.ldr")
 	var stock := {}
 	for file in DirAccess.get_files_at(Garage.STOCK_FOLDER):
 		stock[file.get_basename()] = await _measure(Garage.STOCK_FOLDER + file)
@@ -254,6 +254,15 @@ func _cornering(car: Car) -> float:
 		total += absf(car.angular_velocity.y * car.forward_speed())
 	Input.action_release("steer_left")
 	return total / 60.0
+
+
+## Puts a car on the garage's lift, as leaving the garage with it would.
+func _lift(path: String) -> void:
+	DirAccess.copy_absolute(path, SavedGame.folder + Garage.LIFT)
+	var facts := ConfigFile.new()
+	facts.set_value("lift", "name", path.get_file().get_basename())
+	facts.set_value("lift", "from", "" if path.begins_with("res://") else path)
+	facts.save(SavedGame.folder + Garage.LIFT_FACTS)
 
 
 func _wait(seconds: float) -> void:
@@ -639,7 +648,7 @@ func _go_round(laps: LapTimer, from: float, to: float, seconds_per_step := 1.0, 
 
 ## Drives a car round each circuit, slowing for bends, with the scenery in place.
 func _check_driven_lap() -> void:
-	Garage.car_path = "res://tests/cars/low_light.ldr"
+	_lift("res://tests/cars/low_light.ldr")
 	for circuit: String in Track.names():
 		Track.use(circuit)
 		var world: Node3D = load("res://scenes/main.tscn").instantiate()
@@ -687,7 +696,7 @@ func _let_go() -> void:
 
 ## A race of one lap, from the countdown to the podium.
 func _check_race() -> void:
-	Garage.car_path = "res://tests/cars/low_light.ldr"
+	_lift("res://tests/cars/low_light.ldr")
 	Main.mode = Main.Mode.RACE
 	Main.race_laps = 1
 	var world: Main = load("res://scenes/main.tscn").instantiate()
@@ -782,7 +791,7 @@ func _forget_best_lap(circuit: String) -> void:
 
 ## The rivals race alone, with the player's car out of the way.
 func _check_rivals() -> void:
-	Garage.car_path = "res://tests/cars/low_light.ldr"
+	_lift("res://tests/cars/low_light.ldr")
 	Main.mode = Main.Mode.RACE
 	for circuit: String in Track.names():
 		Track.use(circuit)
@@ -847,7 +856,7 @@ func _rival_run(car: String) -> Array:
 
 
 func _check_rival_cars() -> void:
-	Garage.car_path = "res://tests/cars/low_light.ldr"
+	_lift("res://tests/cars/low_light.ldr")
 	Main.mode = Main.Mode.RACE
 	Track.use("Top Tier")
 	var saved := Garage.cars_folder() + "mine.ldr"
@@ -1292,7 +1301,7 @@ func _check_breaking() -> void:
 
 ## Breaks a spinning car against a wall, then puts it back.
 func _check_crash_camera() -> void:
-	Garage.car_path = "res://tests/cars/tall_heavy.ldr"
+	_lift("res://tests/cars/tall_heavy.ldr")
 	Main.mode = Main.Mode.TEST_DRIVE
 	for speed: float in [70.0, 90.0]:
 		var world: Main = load("res://scenes/main.tscn").instantiate()
@@ -1459,7 +1468,7 @@ func _check_two_players() -> void:
 
 
 func _check_controller() -> void:
-	Garage.car_path = "res://tests/cars/low_light.ldr"
+	_lift("res://tests/cars/low_light.ldr")
 	Main.mode = Main.Mode.TEST_DRIVE
 	var world: Main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(world)
@@ -1537,7 +1546,7 @@ func _push(button: JoyButton) -> void:
 func _check_mean() -> void:
 	if not LDrawLibrary.is_installed():
 		return
-	Garage.car_path = "res://tests/cars/low_light.ldr"
+	_lift("res://tests/cars/low_light.ldr")
 	SavedGame.is_mean = true
 	Main.mode = Main.Mode.RACE
 	Main.race_laps = 1
@@ -1622,7 +1631,7 @@ func _take_off(car: Car, role: String, count := 100) -> void:
 
 
 func _check_test_drive() -> void:
-	Garage.car_path = "res://tests/cars/low_light.ldr"
+	_lift("res://tests/cars/low_light.ldr")
 	Main.mode = Main.Mode.TEST_DRIVE
 	var world: Main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(world)
@@ -1744,7 +1753,7 @@ func _check_exhausts() -> void:
 
 
 func _check_return_to_track() -> void:
-	Garage.car_path = "res://tests/cars/low_light.ldr"
+	_lift("res://tests/cars/low_light.ldr")
 	var world: Node3D = load("res://scenes/main.tscn").instantiate()
 	root.add_child(world)
 	var car: Car = world.players[0].car
@@ -1893,7 +1902,7 @@ func _check_garage() -> void:
 		return
 	var path := Garage.cars_folder() + "check car.ldr"
 	DirAccess.remove_absolute(path)
-	Garage.car_path = ""
+	DirAccess.remove_absolute(SavedGame.folder + Garage.LIFT)
 	root.size = Vector2i(1280, 720)
 	change_scene_to_file("res://scenes/garage.tscn")
 	await _wait(0.1)
@@ -2031,6 +2040,16 @@ func _check_garage() -> void:
 	await _wait(0.1)
 	_check("garage reopens the same car", current_scene is Garage and current_scene.build.parts.size() == 15
 			and _driver_places(current_scene) == [seats[1].placement])
+	_check("it has the name it left with, and is still to be saved",
+			current_scene._name_box.text == "check car" and current_scene.is_changed)
+	_check("racing a car does not save it", DirAccess.get_files_at(Garage.cars_folder()).is_empty())
+	_check("Save saves it", current_scene.save() and FileAccess.file_exists(path) and not current_scene.is_changed)
+	current_scene._name_box.text = "never saved"
+	current_scene.keep()
+	_check("the race runs the car on the lift under the name in the box",
+			Garage.kept().name == "never saved" and Garage.kept().parts.size() == 15
+			and not FileAccess.file_exists(Garage.cars_folder() + "never saved.ldr"))
+	current_scene._name_box.text = "check car"
 	_check("a saved car carries its driver's model",
 			FileAccess.get_file_as_string(path).contains("0 FILE " + DriverDesign.player))
 	current_scene.open("res://tests/cars/low_light.ldr")
@@ -2107,6 +2126,7 @@ func _check_car_list(garage: Garage) -> void:
 	list.refresh()
 	await process_frame
 	garage.build.parts.pop_back()
+	garage.is_changed = true
 	var parts := garage.build.parts.size()
 	await _click_at(_card(list, "Go kart") + picture)
 	await _click_at(_card(list, "Go kart") + picture, true)
@@ -2123,9 +2143,27 @@ func _check_car_list(garage: Garage) -> void:
 	list._buttons["Load"].pressed.emit()
 	_dialog(list).get_ok_button().pressed.emit()
 	await process_frame
-	_check("Load replaces it with a copy under a new name", garage.build.parts.size() == 25
-			and garage.car_path.is_empty() and garage._name_box.text == "Go kart 1")
-	garage._start_new()
+	_check("Load replaces it with a ready-made car under its own name", garage.build.parts.size() == 25
+			and garage.car_path.is_empty() and garage._name_box.text == "Go kart" and not garage.is_changed)
+	var saved_cars := DirAccess.get_files_at(Garage.cars_folder())
+	garage.keep()
+	_check("leaving with a ready-made car saves nothing", DirAccess.get_files_at(Garage.cars_folder()) == saved_cars)
+	garage.ask_for_new()
+	_check("New does not ask about a car that has not changed", _dialog(garage) == null
+			and garage.build.parts.is_empty())
+	garage.open("res://cars/Go kart.ldr")
+	_check("Save keeps a ready-made car", garage.save()
+			and FileAccess.file_exists(Garage.cars_folder() + "Go kart.ldr"))
+	garage.open("res://cars/Go kart.ldr")
+	_check("a ready-made car gets a number when its name is taken", garage._name_box.text == "Go kart 1")
+	DirAccess.remove_absolute(Garage.cars_folder() + "Go kart.ldr")
+	garage._remember()
+	garage.ask_for_new()
+	_check("New asks before losing changes", garage.is_changed and _dialog(garage) != null
+			and garage.build.parts.size() == 25)
+	_dialog(garage).get_ok_button().pressed.emit()
+	await process_frame
+	_check("and then clears the lift", garage.build.parts.is_empty() and not garage.is_changed)
 	await _click_at(_card(list, "renamed") + picture, true)
 	_check("an empty garage loads without asking", _dialog(list) == null and garage.car_path == one)
 
@@ -2173,7 +2211,7 @@ func _card(list: CarList, car_name: String) -> Vector2:
 	return Vector2.ZERO
 
 
-func _dialog(list: CarList) -> ConfirmationDialog:
+func _dialog(list: Node) -> ConfirmationDialog:
 	for child in list.get_children():
 		if child is ConfirmationDialog and not child.is_queued_for_deletion():
 			return child
@@ -2408,7 +2446,7 @@ func _drag(from: Vector2, to: Vector2) -> void:
 func _check_balance() -> void:
 	if not LDrawLibrary.is_installed():
 		return
-	Garage.car_path = "res://tests/cars/tall_heavy.ldr"
+	_lift("res://tests/cars/tall_heavy.ldr")
 	change_scene_to_file("res://scenes/garage.tscn")
 	await _wait(0.1)
 	var garage: Garage = current_scene
@@ -2438,7 +2476,7 @@ func _check_loose_parts() -> void:
 		return
 	var path := Garage.cars_folder() + "loose.ldr"
 	DirAccess.copy_absolute("res://cars/Go kart.ldr", path)
-	Garage.car_path = path
+	_lift(path)
 	change_scene_to_file("res://scenes/garage.tscn")
 	await _wait(0.1)
 	var garage: Garage = current_scene
@@ -2468,6 +2506,7 @@ func _check_loose_parts() -> void:
 	await _click(garage, floor_spot)
 	_check("the car is saved without them", garage.save()
 			and LdrLoader.load_car(path).parts.size() == whole - taken)
+	garage.keep()
 	change_scene_to_file("res://scenes/garage.tscn")
 	await _wait(0.1)
 	garage = current_scene
@@ -2520,7 +2559,7 @@ func _check_loose_parts() -> void:
 	_check("help opens the first time a game's garage does, and the game remembers", help.visible
 			and garage._help.button_pressed and kept.get_value("game", "seen_help", false))
 	DirAccess.remove_absolute(path)
-	Garage.car_path = ""
+	DirAccess.remove_absolute(SavedGame.folder + Garage.LIFT)
 
 
 func _check_three_wheels() -> void:

@@ -31,18 +31,24 @@ const FAR := 300.0
 ## How far the pointer moves, in pixels, before a press counts as a drag.
 const DRAG_DISTANCE := 12.0
 
-## The car being worked on, kept while racing. Empty until it is first saved.
+## The car on the lift and what is known of it, kept in the game's folder. Leaving the
+## garage writes them; the race runs from them. Only saving writes to the cars.
+const LIFT := "lift.ldr"
+const LIFT_FACTS := "lift.cfg"
+
+## The saved car that the one on the lift came from. Empty if it has never been saved.
 static var car_path := ""
 ## Whether the car's centre of mass is marked.
 static var marks_balance := false
-## Lumps of parts lying on the garage floor, in LDU with the floor at no height, and the
-## car they were taken off. They are kept until the game is quit and never race.
+## Lumps of parts lying on the garage floor, in LDU with the floor at no height. They
+## are kept until the game is quit or another car goes on the lift, and never race.
 static var loose: Array[Array] = []
-static var loose_from := ""
 
 var build := Build.new()
 ## The parts in hand. The first is the one under the pointer.
 var held: Array[CarData.Part] = []
+## Whether the car has been changed since it was saved or loaded.
+var is_changed := false
 
 ## Whether what is in hand came off the car or the floor, so that undoing puts it back.
 var _held_is_from_car := false
@@ -87,17 +93,17 @@ func _ready() -> void:
 		return
 	Music.play_on(get_tree())
 	_build_interface()
-	if car_path.is_empty():
-		_start_new()
+	if FileAccess.file_exists(SavedGame.folder + LIFT):
+		_restore()
 	else:
-		open(car_path)
+		_start_new()
 	if not LDrawLibrary.is_installed():
 		_message.text = "LDraw library missing. See README.md."
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
-		save()
+		keep()
 
 
 ## Sees events before the tray does, so parts can be dragged on and off it.
@@ -224,6 +230,7 @@ func copy() -> void:
 
 ## The parts as they were before a change, to undo it.
 func _remember() -> void:
+	is_changed = true
 	_history.append([build.parts.duplicate(), loose.duplicate()])
 
 
@@ -306,11 +313,40 @@ func save() -> bool:
 	if error != OK:
 		_message.text = "Not saved: %s" % error_string(error)
 		return false
-	if loose_from == car_path:
-		loose_from = path
 	car_path = path
+	is_changed = false
 	_message.text = "Saved: %s" % car_name
 	return true
+
+
+## Writes down the car on the lift, for the race and for the next time the garage opens.
+func keep() -> void:
+	if _held_is_from_car:
+		undo()
+	LdrLoader.save_car(SavedGame.folder + LIFT, build.parts)
+	var facts := ConfigFile.new()
+	facts.set_value("lift", "name", _name_box.text)
+	facts.set_value("lift", "from", car_path)
+	facts.set_value("lift", "is_changed", is_changed)
+	facts.save(SavedGame.folder + LIFT_FACTS)
+
+
+## The car on the lift, as the race runs it.
+static func kept() -> CarData:
+	var facts := ConfigFile.new()
+	facts.load(SavedGame.folder + LIFT_FACTS)
+	var car := LdrLoader.load_car(SavedGame.folder + LIFT)
+	car.name = facts.get_value("lift", "name", "")
+	return car
+
+
+func _restore() -> void:
+	var facts := ConfigFile.new()
+	facts.load(SavedGame.folder + LIFT_FACTS)
+	car_path = facts.get_value("lift", "from", "")
+	_name_box.text = facts.get_value("lift", "name", "")
+	_set_parts(with_driver(LdrLoader.load_car(SavedGame.folder + LIFT).parts, DriverDesign.player))
+	is_changed = facts.get_value("lift", "is_changed", false)
 
 
 static func cars_folder() -> String:
@@ -322,14 +358,34 @@ func _race(mode: Main.Mode) -> void:
 		undo()
 	if build.parts.is_empty():
 		_message.text = "No parts"
-	elif _seat_driver() and save():
+	elif _seat_driver():
+		keep()
 		Main.mode = mode
 		get_tree().change_scene_to_file("res://scenes/main.tscn")
+
+
+## Clears the lift, asking first if that would lose changes.
+func ask_for_new() -> void:
+	if not is_changed:
+		_start_new()
+		return
+	var dialog := ConfirmationDialog.new()
+	dialog.theme = tray_theme()
+	dialog.title = "New"
+	dialog.dialog_text = "New car?\nChanges since this one was last saved are lost."
+	dialog.ok_button_text = "New"
+	dialog.confirmed.connect(_start_new)
+	dialog.visibility_changed.connect(func() -> void:
+		if not dialog.visible:
+			dialog.queue_free())
+	add_child(dialog)
+	dialog.popup_centered()
 
 
 func _start_new() -> void:
 	car_path = ""
 	_name_box.text = _unused_name("car")
+	loose.clear()
 	_set_parts([])
 
 
@@ -337,9 +393,11 @@ func open(path: String) -> void:
 	car_path = path
 	_name_box.text = path.get_file().get_basename()
 	if path.begins_with(STOCK_FOLDER):
-		# Work on a copy, under a new name.
+		# A copy, which keeps its name unless one of the player's cars has it.
 		car_path = ""
-		_name_box.text = _unused_name(_name_box.text)
+		if FileAccess.file_exists(cars_folder() + path.get_file()):
+			_name_box.text = _unused_name(_name_box.text)
+	loose.clear()
 	_set_parts(with_driver(LdrLoader.load_car(path).parts, DriverDesign.player))
 
 
@@ -360,12 +418,11 @@ func rename_car(path: String, to: String) -> void:
 	SavedGame.move_laps(old, new)
 	if path == car_path:
 		car_path = new_path
-		loose_from = new_path
 		_name_box.text = new
 
 
 ## Puts a car in the system's bin, so that it can be got back. If it is the one in the
-## garage, that is cleared too, or leaving would save it again.
+## garage, that is cleared too.
 func delete_car(path: String) -> void:
 	var error := OS.move_to_trash(ProjectSettings.globalize_path(path))
 	if error != OK:
@@ -398,9 +455,7 @@ func _set_parts(parts: Array[CarData.Part]) -> void:
 	_drop()
 	_history.clear()
 	build.parts = parts
-	if loose_from != car_path or car_path.is_empty():
-		loose.clear()
-		loose_from = car_path
+	is_changed = false
 	_centre = Vector3.ZERO
 	if not parts.is_empty():
 		_centre = LdrLoader.TO_GODOT * _car_bounds().get_center()
@@ -694,11 +749,11 @@ static func frame(camera: Camera3D, field_of_view: float, tray_width: float, lif
 func _build_interface() -> void:
 	add_child(PauseMenu.new([
 		["Main menu", "1", func() -> void:
-			if save():
-				get_tree().change_scene_to_file("res://scenes/main_menu.tscn")],
+			keep()
+			get_tree().change_scene_to_file("res://scenes/main_menu.tscn")],
 		["Quit", "4", func() -> void:
-			if save():
-				get_tree().quit()],
+			keep()
+			get_tree().quit()],
 	]))
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -711,9 +766,7 @@ func _build_interface() -> void:
 	_name_box.text_submitted.connect(func(_text: String) -> void: _name_box.release_focus())
 	bar.add_child(_name_box)
 	_add_button(bar, "Save", save)
-	_add_button(bar, "New", func() -> void:
-		if save():
-			_start_new())
+	_add_button(bar, "New", ask_for_new)
 	_add_button(bar, "Undo", undo)
 	var balance := _add_button(bar, "Centre of mass", func() -> void:
 		marks_balance = not marks_balance
@@ -963,9 +1016,9 @@ func _show_driver() -> void:
 	picture.button_down.connect(take.bind(DriverDesign.player))
 	row.add_child(picture)
 	var change := _add_button(_driver_view, "Change appearance", func() -> void:
-		if save():
-			DriverMaker.is_new = false
-			get_tree().change_scene_to_file("res://scenes/driver_maker.tscn"))
+		keep()
+		DriverMaker.is_new = false
+		get_tree().change_scene_to_file("res://scenes/driver_maker.tscn"))
 	change.custom_minimum_size = Plate.tile_size(8, 2)
 	change.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 

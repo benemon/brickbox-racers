@@ -15,8 +15,9 @@ Deleting a game moves it to the Bin.
 
 Then comes the garage. The car sits on a lift with its front to the roller door. The camera can zoom out
 through the door, but not through the walls. Click a part in the tray, then click where it should
-clip on. Dragging works too. Click a part on the car to pick it up again. Race, Time trial and Test drive save
-the car and take it to the track picked in the Track list. Controls are a small subset of Kerbal Space Program's vehicle assembly building:
+clip on. Dragging works too. Click a part on the car to pick it up again. Race, Time trial and Test drive take
+the car to the track picked in the Track list. Only Save adds a car to the saved cars; the car on the lift is kept
+as it is when the garage is left, saved or not, and New and Load ask before losing changes. Controls are a small subset of Kerbal Space Program's vehicle assembly building:
 
 | Control | Does |
 |---|---|
@@ -83,7 +84,7 @@ never changes. `STUD_HOLD` in `scripts/structure.gd` sets how strong a stud is.
 
 Cars are LDraw `.ldr` files. On a Mac, each game is a folder in
 `~/Library/Application Support/Godot/app_userdata/Brickbox Racers/games/`, with its cars in
-`cars/`. Cars saved before there were games are copied into the first one.
+`cars/` and the car on the lift in `lift.ldr`. Cars saved before there were games are copied into the first one.
 
 ## Rivals
 
