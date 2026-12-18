@@ -34,8 +34,6 @@ var parts: Array[Part] = []
 var wheels: Array[Wheel] = []
 var mass := 0.0
 var centre_of_gravity := Vector3.ZERO
-## Square metres, as seen from the front.
-var frontal_area := 0.0
 ## Watts.
 var engine_power := 0.0
 ## Newtons, from jets.
@@ -43,3 +41,11 @@ var thrust := 0.0
 ## Litres.
 var fuel_capacity := 0.0
 var warnings: PackedStringArray = []
+var _drag_area := -1.0
+
+
+## Square metres of flat wall that would drag as much as the car does, worked out once.
+func drag_area() -> float:
+	if _drag_area < 0.0:
+		_drag_area = Airflow.drag_area(parts)
+	return _drag_area

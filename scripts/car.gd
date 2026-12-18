@@ -19,13 +19,15 @@ const FULL_FORCE_SPEED := 8.0
 const REVERSE_POWER := 0.5
 const REVERSE_TOP_SPEED := 6.0
 const BRAKE_PER_KG := 0.02
-## Newtons on each square metre of the car's front at 1 m/s. Drag grows with the
-## square of speed.
-const AIR := 2.6
+## Newtons on each square metre of flat wall at 1 m/s. Drag grows with the square of
+## speed.
+const AIR := 3.84
 ## 0 means cornering never tips the car, 1 is the full tipping force.
 const ROLL_INFLUENCE := 0.2
 const SUSPENSION_TRAVEL := 0.12
 const SPRING := 60.0
+## As the spring is squeezed, and as it is let go.
+const DAMPING := Vector2(3.0, 4.0)
 ## A spring squeezed this many times further than the standing car squeezes it starts
 ## to stiffen, so a wheel carrying more than its share stays out of the mudguard.
 const FIRM_FROM := 1.2
@@ -176,7 +178,7 @@ func _top(node: VehicleWheel3D) -> float:
 
 func _physics_process(delta: float) -> void:
 	_apply_tyres()
-	apply_central_force(-linear_velocity * linear_velocity.length() * AIR * _whole.frontal_area)
+	apply_central_force(-linear_velocity * linear_velocity.length() * AIR * _whole.drag_area())
 	_sound_road(delta)
 	_drive(delta)
 	_recover_if_tipped(delta)
@@ -189,7 +191,11 @@ func _apply_tyres() -> void:
 		var on_tarmac := Track.is_tarmac(node.global_position)
 		node.wheel_friction_slip = wheel.grip_tarmac if on_tarmac else wheel.grip_rough
 		var squeezed := node.wheel_rest_length - (_top(node) - node.position.y)
-		node.suspension_stiffness = SPRING * maxf(1.0, squeezed / (_standing() * FIRM_FROM)) ** 3
+		var firmer := maxf(1.0, squeezed / (_standing() * FIRM_FROM)) ** 3
+		node.suspension_stiffness = SPRING * firmer
+		# A firmer spring needs more damping to settle as soon.
+		node.damping_compression = DAMPING.x * sqrt(firmer)
+		node.damping_relaxation = DAMPING.y * sqrt(firmer)
 		if node.is_in_contact():
 			resistance += wheel.rolling_resistance / _wheels.size()
 	# Fades out below 1 m/s so it cannot push a stopped car backwards.
@@ -287,8 +293,8 @@ func _add_wheel(wheel: CarData.Wheel, is_front: bool) -> void:
 	node.wheel_roll_influence = ROLL_INFLUENCE
 	node.suspension_travel = SUSPENSION_TRAVEL
 	node.suspension_stiffness = SPRING
-	node.damping_compression = 3.0
-	node.damping_relaxation = 4.0
+	node.damping_compression = DAMPING.x
+	node.damping_relaxation = DAMPING.y
 	node.suspension_max_force = mass * 40.0
 	node.use_as_steering = is_front
 	node.use_as_traction = not is_front

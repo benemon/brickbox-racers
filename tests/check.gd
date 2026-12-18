@@ -92,11 +92,20 @@ func _run() -> void:
 		file.close()
 		shaped[shape] = LdrLoader.load_car("user://check/%s.ldr" % shape)
 		shaped[shape + " top"] = (await _measure("user://check/%s.ldr" % shape)).top
-	_check("a car's front is measured (%.2f m2)" % LdrLoader.load_car("res://tests/cars/low_light.ldr").frontal_area,
-			is_equal_approx(LdrLoader.load_car("res://tests/cars/low_light.ldr").frontal_area, 1.5675))
-	_check("a wall of bricks has more front than the same bricks in a line",
+	_check("a wall of bricks drags more than the same bricks in a line",
 			is_equal_approx(shaped.wall.mass, shaped.line.mass)
-			and shaped.wall.frontal_area > shaped.line.frontal_area * 1.5)
+			and shaped.wall.drag_area() > shaped.line.drag_area() * 1.5)
+	var drags := {}
+	for turn: String in ["3001 0", "3039 0", "3039 180"]:
+		var part := LdrLoader.make_part(turn.get_slice(" ", 0), "4",
+				Transform3D(Basis(Vector3.UP, deg_to_rad(turn.get_slice(" ", 1).to_float())), Vector3.ZERO))
+		drags[turn] = Airflow.drag_area([part] as Array[CarData.Part])
+	_check("a brick drags as its flat face does (%.2f m2)" % drags["3001 0"],
+			drags["3001 0"] > 0.29 and drags["3001 0"] < 0.34)
+	if LDrawLibrary.is_installed():
+		_check("a slope drags less than a wall its size, least with the slope in front (%.3f, %.3f m2)" % [
+				drags["3039 0"], drags["3039 180"]], drags["3039 0"] < drags["3039 180"]
+				and drags["3039 180"] < drags["3001 0"] / 2.0 * 0.95)
 	_check("the wall is slower than the line (%.0f and %.0f km/h)" % [shaped["wall top"], shaped["line top"]],
 			shaped["wall top"] > 20.0 and shaped["wall top"] < shaped["line top"] * 0.9)
 	_check("balloon tyres are slower on tarmac", offroad.time > low.time * 2.0 and offroad.top < low.top)
