@@ -2160,6 +2160,19 @@ func _check_chase_camera(world: Node3D) -> void:
 	_check("dragging looks at the car from the front", ahead.dot(world.players[0].car.global_basis.z) > 5.0)
 	_check("pinching zooms while racing", ahead.length() > behind.length() * 1.7)
 	_check("scrolling raises the view while racing", ahead.y > behind.y * 2.0)
+	var was := Main.mode
+	Main.mode = Main.Mode.RIVALS
+	await _press("reset_camera")
+	await _wait(3.0)
+	var still: Vector3 = camera.global_position - world.players[0].car.global_position
+	_check("C leaves the view alone in Rivals", still.dot(world.players[0].car.global_basis.z) > 5.0)
+	Main.mode = was
+	await _press("reset_camera")
+	await _wait(3.0)
+	var back: Vector3 = camera.global_position - world.players[0].car.global_position
+	_check("C puts the view back behind the car (%.1f and %.1f m away)" % [back.length(), behind.length()],
+			back.dot(world.players[0].car.global_basis.z) < -5.0 and absf(back.length() - behind.length()) < 0.3
+			and absf(back.y - behind.y) < 0.3)
 
 
 func _check_camera(garage: Garage) -> void:

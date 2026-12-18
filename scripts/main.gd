@@ -3,7 +3,7 @@ extends Node3D
 
 enum Mode { RACE, TIME_TRIAL, TEST_DRIVE, RIVALS }
 
-const KEYS := "W, S or triggers: accelerate, brake\nA, D or left stick: steer\nDrag: look\nScroll: up, down\nPinch, Shift-scroll: zoom"
+const KEYS := "W, S or triggers: accelerate, brake\nA, D or left stick: steer\nDrag: look\nScroll: up, down\nPinch, Shift-scroll: zoom\nC: camera back behind the car"
 ## Metres behind the start line.
 const START := 4.0
 ## In Rivals, for each player: what their keys' names end in, their lane, and the colour

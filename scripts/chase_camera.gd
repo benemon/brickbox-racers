@@ -7,14 +7,18 @@ const FOLLOW_RATE := 5.0
 ## How long a car must be upright and whole enough to drive before the camera swings
 ## round behind it again.
 const SECONDS_TO_SETTLE := 0.5
+## Where the view starts, and goes back to when asked.
+const PITCH := 0.32
+const DISTANCE := 6.3
+const RISE := 0.8
 
 var target: Car
 ## Measured from directly behind the car.
 var _yaw := 0.0
-var _pitch := 0.32
-var _distance := 6.3
+var _pitch := PITCH
+var _distance := DISTANCE
 ## How far above the car's centre of gravity to look.
-var _rise := 0.8
+var _rise := RISE
 var _heading := 0.0
 var _unsettled_for := 0.0
 ## What the camera looks at, and how far that still is from what it follows.
@@ -23,7 +27,12 @@ var _slip := Vector3.ZERO
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion:
+	if event.is_action_pressed("reset_camera") and Main.mode != Main.Mode.RIVALS:
+		_yaw = 0.0
+		_pitch = PITCH
+		_distance = DISTANCE
+		_rise = RISE
+	elif event is InputEventMouseMotion:
 		if event.button_mask & (MOUSE_BUTTON_MASK_LEFT | MOUSE_BUTTON_MASK_RIGHT):
 			_yaw -= event.relative.x * Garage.ORBIT_PER_PIXEL
 			_pitch = clampf(_pitch + event.relative.y * Garage.ORBIT_PER_PIXEL, 0.0, 1.4)
