@@ -27,6 +27,9 @@ the car and take it to the track picked in the Track list. Controls are a small 
 | Delete, or drop it on the tray | Bin the part in hand |
 | Cmd-Z | Undo |
 
+Centre of mass marks where the car balances with a yellow ball. If it is behind the
+back wheels, or high above them, the car tips back when it pulls away.
+
 A car needs a seat to race. Drag the driver from the Driver tab to choose a seat,
 or press Race and they take the first free one. Change appearance goes back to the
 driver's look.

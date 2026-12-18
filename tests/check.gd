@@ -66,6 +66,7 @@ func _run() -> void:
 	_check_clipping()
 	_check_exhausts()
 	await _check_garage()
+	await _check_balance()
 
 	Garage.car_path = "res://tests/cars/low_light.ldr"
 	var stock := {}
@@ -2240,3 +2241,31 @@ func _drag(from: Vector2, to: Vector2) -> void:
 		button.pressed = step[1]
 		root.push_input(button)
 		await process_frame
+
+
+func _check_balance() -> void:
+	if not LDrawLibrary.is_installed():
+		return
+	Garage.car_path = "res://tests/cars/tall_heavy.ldr"
+	change_scene_to_file("res://scenes/garage.tscn")
+	await _wait(0.1)
+	var garage: Garage = current_scene
+	_check("the centre of mass is not marked unasked", not garage._balance.visible)
+	var buttons := garage.find_children("*", "Button", true, false).filter(
+			func(button: Button) -> bool: return button.text == "Centre of mass")
+	buttons[0].pressed.emit()
+	var car := LdrLoader.make_car("", garage.build.parts)
+	_check("the mark is at the car's centre of mass", garage._balance.visible
+			and garage._balance.global_position.is_equal_approx(car.centre_of_gravity)
+			and car.centre_of_gravity.y > 0.1)
+	var before := garage._balance.position
+	var heavy := garage.build.parts.filter(
+			func(part: CarData.Part) -> bool: return part.centre.y > before.y)
+	garage.build.parts.erase(heavy[0])
+	garage._show_placed()
+	_check("the mark moves down when a high part goes", garage._balance.position.y < before.y)
+	change_scene_to_file("res://scenes/garage.tscn")
+	await _wait(0.1)
+	garage = current_scene
+	_check("the mark stays on in the next car", garage._balance.visible)
+	Garage.marks_balance = false

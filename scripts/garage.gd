@@ -15,6 +15,7 @@ const LABEL_FONT_SIZE := 20
 ## look at the car from underneath.
 const FLOOR := 144.0
 const LIFT_LEAST := 24.0
+const BALANCE_RADIUS := 0.09
 ## Half the size of the space clear of furniture, and its height, in metres.
 const ROOM := Vector3(6.7, 6.2, 6.7)
 ## The doorway the camera can leave by: half its width, its height, and how far out
@@ -30,6 +31,8 @@ const DRAG_DISTANCE := 12.0
 
 ## The car being worked on, kept while racing. Empty until it is first saved.
 static var car_path := ""
+## Whether the car's centre of mass is marked.
+static var marks_balance := false
 
 var build := Build.new()
 ## The parts in hand. The first is the one under the pointer.
@@ -55,6 +58,8 @@ var _left_turns := false
 var _name_box := LineEdit.new()
 var _message := Label.new()
 var _report := Label.new()
+## A ball at the car's centre of mass, seen through the car.
+var _balance := MeshInstance3D.new()
 var _tray := PanelContainer.new()
 var _driver_view := Plate.new()
 ## The driver in the car, or null.
@@ -479,6 +484,8 @@ func _show_report() -> void:
 	if not car.parts.any(func(part: CarData.Part) -> bool: return part.spec.role in ["seat", "driver"]):
 		lines.append("No seat")
 	_report.text = "" if build.parts.is_empty() else "\n".join(lines)
+	_balance.visible = marks_balance and not build.parts.is_empty()
+	_balance.position = car.centre_of_gravity
 
 
 func _orbit(amount: Vector2) -> void:
@@ -589,6 +596,24 @@ func _build_interface() -> void:
 		if save():
 			_start_new())
 	_add_button(bar, "Undo", undo)
+	var balance := _add_button(bar, "Centre of mass", func() -> void:
+		marks_balance = not marks_balance
+		_show_report())
+	balance.toggle_mode = true
+	balance.button_pressed = marks_balance
+	var ball := SphereMesh.new()
+	ball.radius = BALANCE_RADIUS
+	ball.height = BALANCE_RADIUS * 2.0
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = Color.YELLOW
+	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	paint.no_depth_test = true
+	# Drawn after the car, or the car would cover it.
+	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	paint.render_priority = RenderingServer.MATERIAL_RENDER_PRIORITY_MAX
+	ball.material = paint
+	_balance.mesh = ball
+	add_child(_balance)
 	var circuits := MenuButton.new()
 	circuits.text = "Track: " + Track.chosen
 	circuits.flat = false
