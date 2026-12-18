@@ -1933,6 +1933,31 @@ func _check_garage() -> void:
 	rivals.index_pressed.emit(1)
 	_check("garage sets how many rivals race", Racer.count == 2 and rivals.item_count == Racer.GRID.size())
 	rivals.index_pressed.emit(2)
+	var icon := func(does: String) -> Button:
+		return garage.find_children("*", "Button", true, false).filter(
+				func(button: Button) -> bool: return button.tooltip_text == does)[0]
+	var named := func(text: String, in_panel: bool) -> Button:
+		return garage.find_children("*", "Button", true, false).filter(func(button: Button) -> bool:
+			return button.text == text and garage._race_panel.is_ancestor_of(button) == in_panel)[0]
+	_check("the strip has pictures for the menu, New, Save and Load", ["Main menu", "New", "Save", "Load"].all(
+			func(does: String) -> bool: return icon.call(does).icon != null and not garage._tray.is_ancestor_of(icon.call(does))))
+	_check("the foot of the panel has Undo, Centre of mass and Help", ["Undo", "Centre of mass", "Help"].all(
+			func(does: String) -> bool: return icon.call(does).icon != null and garage._tray.is_ancestor_of(icon.call(does))))
+	icon.call("Load").pressed.emit()
+	_check("Load shows the cars", garage._views.get_tab_title(garage._views.current_tab) == "Cars")
+	garage._views.current_tab = 0
+	_check("the race's choices are out of sight until Race is pressed", not garage._race_panel.visible)
+	named.call("Race", false).pressed.emit()
+	await process_frame
+	_check("Race opens them", garage._race_panel.visible and menus[0].is_visible_in_tree())
+	named.call("Time trial", true).pressed.emit()
+	_check("a time trial has a track but no rivals or laps", Garage.race_mode == Main.Mode.TIME_TRIAL
+			and menus[0].visible and not rivals.get_parent().visible)
+	named.call("Race", true).pressed.emit()
+	_check("a race has all three", Garage.race_mode == Main.Mode.RACE and rivals.get_parent().visible)
+	named.call("Start", true).pressed.emit()
+	await process_frame
+	_check("Start closes them and tries to race", not garage._race_panel.visible and garage._message.text == "No parts")
 	_check("garage has a button to change the driver's appearance", garage.find_children("*", "Button", true, false).any(
 			func(button: Button) -> bool: return button.text == "Change appearance"))
 	for kind: String in ["pin", "mount", "fits"]:
@@ -2076,7 +2101,7 @@ func _check_garage() -> void:
 
 
 func _check_car_list(garage: Garage) -> void:
-	var views: TabContainer = garage._tray.get_child(0)
+	var views: TabContainer = garage._views
 	await _check_on_studs(garage._tray)
 	_check("the Cars tab is between Parts and Driver", range(views.get_tab_count()).map(
 			func(i: int) -> String: return views.get_tab_title(i)) == ["Parts", "Cars", "Driver"])
@@ -2452,7 +2477,7 @@ func _check_balance() -> void:
 	var garage: Garage = current_scene
 	_check("the centre of mass is not marked unasked", not garage._balance.visible)
 	var buttons := garage.find_children("*", "Button", true, false).filter(
-			func(button: Button) -> bool: return button.text == "Centre of mass")
+			func(button: Button) -> bool: return button.tooltip_text == "Centre of mass")
 	buttons[0].pressed.emit()
 	var car := LdrLoader.make_car("", garage.build.parts)
 	_check("the mark is at the car's centre of mass", garage._balance.visible
@@ -2543,7 +2568,7 @@ func _check_loose_parts() -> void:
 			func(part: CarData.Part) -> bool: return part.spec.role == "driver"))
 	garage.open("res://cars/Formula 3.ldr")
 	_check("another car starts with a clear floor", Garage.loose.is_empty())
-	var help: Control = garage._help.get_parent().get_parent().find_children("*", "PanelContainer", false, false)[0]
+	var help: Control = garage._help_box
 	_check("help is closed in a game that has seen it", SavedGame.seen_help and not help.visible)
 	await _press("help")
 	var opened := help.visible
@@ -2553,7 +2578,7 @@ func _check_loose_parts() -> void:
 	change_scene_to_file("res://scenes/garage.tscn")
 	await _wait(0.1)
 	garage = current_scene
-	help = garage._help.get_parent().get_parent().find_children("*", "PanelContainer", false, false)[0]
+	help = garage._help_box
 	var kept := ConfigFile.new()
 	kept.load(SavedGame.folder + SavedGame.FILE)
 	_check("help opens the first time a game's garage does, and the game remembers", help.visible

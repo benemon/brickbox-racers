@@ -4,49 +4,42 @@ extends Node3D
 
 const SIDES: Array[String] = ["Left player: W, A, S, D", "Right player: arrow keys"]
 const READY_MADE := "Ready-made"
-## How many studs wide each player's plate is.
-const STUDS := 24
-const MARGIN := 24.0
+## How many squares wide each player's panel is.
+const SQUARES := 12
 
 ## What each player picks from: the saved games, and the cars of the one picked.
 var _games: Array[HFlowContainer] = []
 var _cars: Array[HFlowContainer] = []
-var _start: BrickButton
+var _start: Button
 
 
 func _ready() -> void:
 	Music.play_on(get_tree())
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	var page := VBoxContainer.new()
-	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, int(MARGIN))
-	page.add_theme_constant_override("separation", 14)
-	page.theme = Garage.tray_theme()
-	layer.add_child(page)
-	var plates := HBoxContainer.new()
-	plates.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	plates.alignment = BoxContainer.ALIGNMENT_CENTER
-	plates.add_theme_constant_override("separation", int(MARGIN))
-	page.add_child(plates)
+	var bar := Garage.add_strip(layer, "Main menu", _leave, "Rivals")
+	var strip: Control = bar.get_parent()
 	for side in SIDES.size():
-		plates.add_child(_make_plate(side))
+		var panel := PanelContainer.new()
+		panel.theme = Garage.tray_theme()
+		panel.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE if side == 0 else Control.PRESET_RIGHT_WIDE)
+		panel.grow_horizontal = Control.GROW_DIRECTION_END if side == 0 else Control.GROW_DIRECTION_BEGIN
+		strip.resized.connect(func() -> void: panel.offset_top = strip.size.y)
+		layer.add_child(panel)
+		panel.add_child(_make_plate(side))
 		_list_games(side)
-	var bar := HBoxContainer.new()
-	bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	page.add_child(bar)
 	_add_menu(bar, "Track", Track.names(), Track.chosen, func(circuit: String) -> void: Track.chosen = circuit)
 	_add_menu(bar, "Laps", [1, 3, 5, 10], Main.race_laps, func(laps: int) -> void: Main.race_laps = laps)
 	_add_menu(bar, "Rules", SavedGame.RULES, SavedGame.RULES[int(Main.rivals_mean)],
 			func(rules: String) -> void: Main.rivals_mean = rules == SavedGame.RULES[1])
 	_add_menu(bar, "Computer cars", range(Racer.GRID.size() + 1), Main.rivals_computers,
 			func(computers: int) -> void: Main.rivals_computers = computers)
-	var bricks := HBoxContainer.new()
-	bricks.alignment = BoxContainer.ALIGNMENT_CENTER
-	bricks.add_theme_constant_override("separation", int(MARGIN))
-	page.add_child(bricks)
-	_start = BrickButton.new("Start", "2", start)
-	bricks.add_child(_start)
-	bricks.add_child(BrickButton.new("Back", "4", _leave))
+	_start = Button.new()
+	_start.text = "Start"
+	_start.focus_mode = Control.FOCUS_NONE
+	_start.pressed.connect(start)
+	Garage.paint_green(_start)
+	bar.add_child(_start)
 	add_child(PauseMenu.new([["Main menu", "4", _leave]]))
 	_show_start()
 
@@ -63,7 +56,7 @@ func _leave() -> void:
 func _make_plate(side: int) -> ScrollContainer:
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size.x = STUDS * Plate.SQUARE
+	scroll.custom_minimum_size.x = SQUARES * Plate.SQUARE
 	var plate := Plate.new()
 	scroll.add_child(plate)
 	plate.add_heading(SIDES[side])

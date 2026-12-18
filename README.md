@@ -17,7 +17,9 @@ Then comes the garage. The car sits on a lift with its front to the roller door.
 through the door, but not through the walls. Click a part in the tray, then click where it should
 clip on. Dragging works too. Click a part on the car to pick it up again. Race, Time trial and Test drive take
 the car to the track picked in the Track list. Only Save adds a car to the saved cars; the car on the lift is kept
-as it is when the garage is left, saved or not, and New and Load ask before losing changes. Controls are a small subset of Kerbal Space Program's vehicle assembly building:
+as it is when the garage is left, saved or not, and New and Load ask before losing changes. The strip along the top has the way back to the menu,
+New, Save and Load, the car's name, Test drive, and Race, which opens the choice of race or time trial,
+track, rivals and laps. Undo, Centre of mass and Help are at the foot of the parts panel. Controls are a small subset of Kerbal Space Program's vehicle assembly building:
 
 | Control | Does |
 |---|---|
@@ -161,6 +163,9 @@ The sounds in `sounds/` are cut from public domain (CC0) recordings on
 cribbler (376500), flashtrauma (401803), foxfire (844254), laurawebdev (257246),
 liezeldippenaar (707542, 707543), monotraum (376195), pappabert (417983) and sampson021
 (262584).
+
+The icons are from [Lucide](https://lucide.dev), under the ISC licence in `icons/LICENSE`,
+except `icons/balance.svg`.
 
 The music is "Limit 70" by Kevin MacLeod (incompetech.com), licensed under
 [Creative Commons: By Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). It

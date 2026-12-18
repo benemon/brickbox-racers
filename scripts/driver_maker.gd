@@ -113,10 +113,10 @@ func _show_figure() -> void:
 func _build_interface() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	var bar := HBoxContainer.new()
-	bar.position = Vector2(16, 12)
-	bar.theme = Garage.tray_theme()
-	layer.add_child(bar)
+	var back_to := "Main menu" if is_new else "Garage"
+	var go_back := get_tree().change_scene_to_file.bind("res://scenes/%s.tscn" % ("main_menu" if is_new else "garage"))
+	var bar := Garage.add_strip(layer, back_to, go_back, "Driver")
+	_panel.resized.connect(func() -> void: bar.get_parent().offset_right = -_panel.size.x)
 	_name_box.placeholder_text = "Driver's name"
 	_name_box.max_length = 20
 	_name_box.custom_minimum_size.x = 260
@@ -124,19 +124,15 @@ func _build_interface() -> void:
 	bar.add_child(_name_box)
 	var done := Button.new()
 	done.text = "Done"
+	done.focus_mode = Control.FOCUS_NONE
 	done.pressed.connect(finish)
+	Garage.paint_green(done)
 	bar.add_child(done)
-	var back := Button.new()
-	back.text = "Back"
-	var go_back := get_tree().change_scene_to_file.bind("res://scenes/%s.tscn" % ("main_menu" if is_new else "garage"))
-	back.pressed.connect(go_back)
 	add_child(PauseMenu.new([
-		["Main menu" if is_new else "Garage", "1", go_back],
+		[back_to, "1", go_back],
 		["Quit", "4", get_tree().quit],
 	]))
-	bar.add_child(back)
-	for control: Control in [_name_box, done, back, _message]:
-		control.add_theme_font_size_override("font_size", 24)
+	_message.add_theme_font_size_override("font_size", 24)
 	_message.position = Vector2(16, 68)
 	_message.add_theme_constant_override("outline_size", 8)
 	_message.add_theme_color_override("font_outline_color", Color(0.1, 0.15, 0.25))

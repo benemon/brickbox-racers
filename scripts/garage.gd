@@ -38,6 +38,8 @@ const LIFT_FACTS := "lift.cfg"
 
 ## The saved car that the one on the lift came from. Empty if it has never been saved.
 static var car_path := ""
+## Which kind of race the Race panel was last set to.
+static var race_mode := Main.Mode.RACE
 ## Whether the car's centre of mass is marked.
 static var marks_balance := false
 ## Lumps of parts lying on the garage floor, in LDU with the floor at no height. They
@@ -79,7 +81,10 @@ var _raised_lumps: Dictionary[int, Array] = {}
 ## A ball at the car's centre of mass, seen through the car.
 var _balance := MeshInstance3D.new()
 var _tray := PanelContainer.new()
-var _help := Button.new()
+var _views := TabContainer.new()
+var _help: Button
+var _help_box := PanelContainer.new()
+var _race_panel := PopupPanel.new()
 var _driver_view := Plate.new()
 ## The driver in the car, or null.
 var _driver: SeatedDriver
@@ -746,11 +751,14 @@ static func frame(camera: Camera3D, field_of_view: float, tray_width: float, lif
 	camera.set_frustum(height, Vector2(tray_width / 2.0 / screen.y, lift) * height, NEAR, FAR)
 
 
+func _leave() -> void:
+	keep()
+	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+
+
 func _build_interface() -> void:
 	add_child(PauseMenu.new([
-		["Main menu", "1", func() -> void:
-			keep()
-			get_tree().change_scene_to_file("res://scenes/main_menu.tscn")],
+		["Main menu", "1", _leave],
 		["Quit", "4", func() -> void:
 			keep()
 			get_tree().quit()],
@@ -758,21 +766,62 @@ func _build_interface() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 
-	var bar := HBoxContainer.new()
-	bar.position = Vector2(16, 12)
-	bar.theme = tray_theme()
-	layer.add_child(bar)
+	var bar := add_strip(layer, "Main menu", _leave, "Garage / " + SavedGame.folder.trim_suffix("/").get_file())
+	_tray.resized.connect(func() -> void: bar.get_parent().offset_right = -_tray.size.x)
+	add_icon(bar, "new", "New", ask_for_new)
+	add_icon(bar, "save", "Save", save)
+	add_icon(bar, "load", "Load", func() -> void: _views.current_tab = 1)
 	_name_box.custom_minimum_size.x = 200
 	_name_box.text_submitted.connect(func(_text: String) -> void: _name_box.release_focus())
 	bar.add_child(_name_box)
-	_add_button(bar, "Save", save)
-	_add_button(bar, "New", ask_for_new)
-	_add_button(bar, "Undo", undo)
-	var balance := _add_button(bar, "Centre of mass", func() -> void:
-		marks_balance = not marks_balance
-		_show_report())
-	balance.toggle_mode = true
-	balance.button_pressed = marks_balance
+	_add_button(bar, "Test drive", _race.bind(Main.Mode.TEST_DRIVE))
+	var race := _add_button(bar, "Race", Callable())
+	race.pressed.connect(func() -> void:
+		_race_panel.popup()
+		_race_panel.position = Vector2i(race.get_screen_position()
+				+ Vector2(race.size.x - _race_panel.size.x, race.size.y + 10.0)))
+	paint_green(race)
+
+	_race_panel.theme = tray_theme()
+	add_child(_race_panel)
+	var choices := VBoxContainer.new()
+	choices.add_theme_constant_override("separation", 8)
+	_race_panel.add_child(choices)
+	var modes := HBoxContainer.new()
+	choices.add_child(modes)
+	var circuits := MenuButton.new()
+	circuits.text = "Track: " + Track.chosen
+	circuits.flat = false
+	circuits.focus_mode = Control.FOCUS_NONE
+	for circuit: String in Track.names():
+		var won: int = SavedGame.wins.get(circuit, 0)
+		circuits.get_popup().add_item(circuit if won == 0 else "%s (wins: %d)" % [circuit, won])
+	circuits.get_popup().index_pressed.connect(func(index: int) -> void:
+		Track.chosen = Track.names()[index]
+		circuits.text = "Track: " + Track.chosen)
+	choices.add_child(circuits)
+	var for_a_race: Array[MenuButton] = [
+		_add_number_menu(choices, "Rivals", range(1, Racer.GRID.size() + 1), Racer.count,
+				func(number: int) -> void: Racer.count = number),
+		_add_number_menu(choices, "Laps", [1, 3, 5, 10], Main.race_laps,
+				func(number: int) -> void: Main.race_laps = number)]
+	var kinds := ButtonGroup.new()
+	for mode: Main.Mode in [Main.Mode.RACE, Main.Mode.TIME_TRIAL]:
+		var kind := _add_button(modes, "Race" if mode == Main.Mode.RACE else "Time trial", func() -> void:
+			race_mode = mode
+			for menu in for_a_race:
+				menu.visible = mode == Main.Mode.RACE
+			_race_panel.reset_size())
+		kind.toggle_mode = true
+		kind.button_group = kinds
+		kind.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		kind.set_pressed_no_signal(mode == race_mode)
+	for menu in for_a_race:
+		menu.visible = race_mode == Main.Mode.RACE
+	paint_green(_add_button(choices, "Start", func() -> void:
+		_race_panel.hide()
+		_race(race_mode)))
+
 	var ball := SphereMesh.new()
 	ball.radius = BALANCE_RADIUS
 	ball.height = BALANCE_RADIUS * 2.0
@@ -787,38 +836,15 @@ func _build_interface() -> void:
 	_balance.mesh = ball
 	add_child(_balance)
 	add_child(_loose_view)
-	var circuits := MenuButton.new()
-	circuits.text = "Track: " + Track.chosen
-	circuits.flat = false
-	circuits.focus_mode = Control.FOCUS_NONE
-	for circuit: String in Track.names():
-		var won: int = SavedGame.wins.get(circuit, 0)
-		circuits.get_popup().add_item(circuit if won == 0 else "%s (wins: %d)" % [circuit, won])
-	circuits.get_popup().index_pressed.connect(func(index: int) -> void:
-		Track.chosen = Track.names()[index]
-		circuits.text = "Track: " + Track.chosen)
-	bar.add_child(circuits)
-	_add_number_menu(bar, "Rivals", range(1, Racer.GRID.size() + 1), Racer.count,
-			func(number: int) -> void: Racer.count = number)
-	_add_number_menu(bar, "Laps", [1, 3, 5, 10], Main.race_laps,
-			func(number: int) -> void: Main.race_laps = number)
-	_add_button(bar, "Race", _race.bind(Main.Mode.RACE))
-	_add_button(bar, "Time trial", _race.bind(Main.Mode.TIME_TRIAL))
-	_add_button(bar, "Test drive", _race.bind(Main.Mode.TEST_DRIVE))
 
-	_message.position = Vector2(16, 56)
-	_report.position = Vector2(16, 88)
-	_help.toggle_mode = true
-	_help.text = "Help"
-	_help.focus_mode = Control.FOCUS_NONE
-	bar.add_child(_help)
-	var help := PanelContainer.new()
-	help.theme = tray_theme()
-	help.visible = false
-	help.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	help.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	help.position += Vector2(16, -16)
-	help.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_message.position = Vector2(16, 60)
+	_report.position = Vector2(16, 92)
+	_help_box.theme = tray_theme()
+	_help_box.visible = false
+	_help_box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	_help_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_help_box.position += Vector2(16, -16)
+	_help_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var keys := Label.new()
 	keys.text = "PARTS\n" \
 			+ "Click or drag: move a part\n" \
@@ -833,17 +859,8 @@ func _build_interface() -> void:
 			+ "Pinch, Shift-scroll: zoom\n\n" \
 			+ "H: help"
 	keys.add_theme_font_size_override("font_size", LABEL_FONT_SIZE)
-	var edge := MarginContainer.new()
-	for side: String in ["left", "top", "right", "bottom"]:
-		edge.add_theme_constant_override("margin_" + side, 12)
-	edge.add_child(keys)
-	help.add_child(edge)
-	layer.add_child(help)
-	_help.toggled.connect(func(is_shown: bool) -> void: help.visible = is_shown)
-	if not SavedGame.seen_help:
-		_help.button_pressed = true
-		SavedGame.seen_help = true
-		SavedGame.save()
+	_help_box.add_child(keys)
+	layer.add_child(_help_box)
 	for label: Label in [_message, _report]:
 		label.add_theme_constant_override("outline_size", 8)
 		label.add_theme_color_override("font_outline_color", Color(0.1, 0.15, 0.25))
@@ -854,17 +871,38 @@ func _build_interface() -> void:
 	_tray.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
 	_tray.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	layer.add_child(_tray)
-	var views := TabContainer.new()
-	views.tab_focus_mode = Control.FOCUS_NONE
-	views.use_hidden_tabs_for_min_size = true
+	_views.tab_focus_mode = Control.FOCUS_NONE
+	_views.use_hidden_tabs_for_min_size = true
+	_views.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_tray.theme = tray_theme()
-	_tray.add_child(views)
+	var whole := VBoxContainer.new()
+	_tray.add_child(whole)
+	whole.add_child(_views)
+	var tools := HBoxContainer.new()
+	tools.add_theme_constant_override("separation", 8)
+	whole.add_child(tools)
+	add_icon(tools, "undo", "Undo", undo)
+	var balance := add_icon(tools, "balance", "Centre of mass", func() -> void:
+		marks_balance = not marks_balance
+		_show_report())
+	balance.toggle_mode = true
+	balance.button_pressed = marks_balance
+	var rest := Control.new()
+	rest.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tools.add_child(rest)
+	_help = add_icon(tools, "help", "Help", Callable())
+	_help.toggle_mode = true
+	_help.toggled.connect(func(is_shown: bool) -> void: _help_box.visible = is_shown)
+	if not SavedGame.seen_help:
+		_help.button_pressed = true
+		SavedGame.seen_help = true
+		SavedGame.save()
 	var column := VBoxContainer.new()
 	column.name = "Parts"
-	views.add_child(column)
-	views.add_child(CarList.new(self))
+	_views.add_child(column)
+	_views.add_child(CarList.new(self))
 	_driver_view.name = "Driver"
-	views.add_child(_driver_view)
+	_views.add_child(_driver_view)
 	if LDrawLibrary.is_installed():
 		_show_driver()
 	var colours := HBoxContainer.new()
@@ -932,45 +970,51 @@ static func make_swatch(code: String, action: Callable, group: ButtonGroup) -> B
 	return swatch
 
 
-## Buttons like smooth tiles. They are light, so black tyres show up.
+## Flat and dark, so that the parts are what catches the eye.
 static func tray_theme() -> Theme:
 	var result := Theme.new()
 	result.default_font_size = TRAY_FONT_SIZE
-	for state: String in ["normal", "hover", "pressed"]:
+	# Solid, as some of them lie over the scenery.
+	var shades := {"normal": 0.0, "hover": 0.08, "pressed": 0.18, "disabled": -0.3}
+	for state: String in shades:
 		var box := StyleBoxFlat.new()
-		box.bg_color = Color(0.78, 0.84, 0.9) if state == "normal" else Color(0.93, 0.96, 1.0)
-		box.set_corner_radius_all(3)
-		box.border_color = box.bg_color.darkened(0.25)
-		box.border_width_bottom = 3
-		box.shadow_color = Color(0, 0, 0, 0.35)
-		box.shadow_size = 2
-		box.shadow_offset = Vector2(1, 2)
+		box.bg_color = Color(0.16, 0.19, 0.23).lightened(shades[state]) if shades[state] >= 0.0 \
+				else Color(0.16, 0.19, 0.23).darkened(-shades[state])
+		box.border_color = Color(1, 1, 1, 0.18)
+		box.set_border_width_all(1)
+		box.set_corner_radius_all(4)
 		box.set_content_margin_all(4)
 		result.set_stylebox(state, "Button", box)
-		result.set_color("font_%scolor" % ("" if state == "normal" else state + "_"), "Button",
-				Color(0.1, 0.15, 0.25))
-	result.set_color("font_focus_color", "Button", Color(0.1, 0.15, 0.25))
-	var disabled: StyleBoxFlat = result.get_stylebox("normal", "Button").duplicate()
-	disabled.bg_color = Color(0.45, 0.48, 0.52)
-	disabled.border_color = disabled.bg_color.darkened(0.25)
-	result.set_stylebox("disabled", "Button", disabled)
+	for kind: String in ["font", "icon"]:
+		for state: String in ["", "hover_", "pressed_", "hover_pressed_", "focus_"]:
+			result.set_color("%s_%scolor" % [kind, state], "Button", Plate.WRITING)
+		result.set_color(kind + "_disabled_color", "Button", Color(Plate.DIM, 0.5))
 	result.set_stylebox("normal", "LineEdit", result.get_stylebox("normal", "Button"))
-	result.set_color("font_color", "LineEdit", Color(0.1, 0.15, 0.25))
-	result.set_color("caret_color", "LineEdit", Color(0.1, 0.15, 0.25))
-	result.set_color("font_placeholder_color", "LineEdit", Color(0.1, 0.15, 0.25, 0.6))
+	result.set_color("font_color", "LineEdit", Plate.WRITING)
+	result.set_color("caret_color", "LineEdit", Plate.WRITING)
+	result.set_color("font_placeholder_color", "LineEdit", Plate.DIM)
 	var behind := StyleBoxFlat.new()
-	behind.bg_color = Color(0.2, 0.22, 0.24)
+	behind.bg_color = Plate.BEHIND
+	behind.set_content_margin_all(8)
 	result.set_stylebox("panel", "PanelContainer", behind)
+	var raised: StyleBoxFlat = behind.duplicate()
+	raised.set_corner_radius_all(6)
+	raised.set_content_margin_all(12)
+	result.set_stylebox("panel", "PopupPanel", raised)
 	result.set_stylebox("panel", "TabContainer", StyleBoxEmpty.new())
+	result.set_constant("side_margin", "TabContainer", 0)
 	for state: String in ["selected", "unselected", "hovered"]:
 		var tab: StyleBoxFlat = ThemeDB.get_default_theme().get_stylebox("tab_" + state, "TabContainer").duplicate()
-		tab.bg_color = Color(0.78, 0.84, 0.9) if state == "selected" else Color(0.2, 0.22, 0.24)
+		tab.bg_color = Color(1, 1, 1, 0.14 if state == "selected" else 0.0)
+		tab.set_border_width_all(0)
+		tab.set_corner_radius_all(4)
 		result.set_stylebox("tab_" + state, "TabContainer", tab)
-	result.set_color("font_selected_color", "TabContainer", Color(0.1, 0.15, 0.25))
+	result.set_color("font_selected_color", "TabContainer", Color.WHITE)
+	result.set_color("font_unselected_color", "TabContainer", Plate.DIM)
 	return result
 
 
-func _add_number_menu(to: Control, title: String, numbers: Array, now: int, choose: Callable) -> void:
+func _add_number_menu(to: Control, title: String, numbers: Array, now: int, choose: Callable) -> MenuButton:
 	var menu := MenuButton.new()
 	menu.text = "%s: %d" % [title, now]
 	menu.flat = false
@@ -981,15 +1025,60 @@ func _add_number_menu(to: Control, title: String, numbers: Array, now: int, choo
 		choose.call(numbers[index])
 		menu.text = "%s: %d" % [title, numbers[index]])
 	to.add_child(menu)
+	return menu
 
 
-func _add_button(to: Control, text: String, action: Callable) -> Button:
+static func _add_button(to: Control, text: String, action: Callable) -> Button:
 	var button := Button.new()
 	button.text = text
 	button.focus_mode = Control.FOCUS_NONE
-	button.pressed.connect(action)
+	if action.is_valid():
+		button.pressed.connect(action)
 	to.add_child(button)
 	return button
+
+
+## A dark strip along the top of the screen, with a way back and the name of the place on
+## its left. Returns the row to put the rest in, which is pushed to the right.
+static func add_strip(layer: CanvasLayer, back_to: String, leave: Callable, place: String) -> HBoxContainer:
+	var strip := PanelContainer.new()
+	strip.theme = tray_theme()
+	strip.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	layer.add_child(strip)
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 8)
+	strip.add_child(bar)
+	add_icon(bar, "back", back_to, leave)
+	var label := Label.new()
+	label.text = place.to_upper()
+	label.add_theme_color_override("font_color", Plate.DIM)
+	bar.add_child(label)
+	var space := Control.new()
+	space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.add_child(space)
+	return bar
+
+
+## A square button with a picture on it, which says what it does when pointed at.
+static func add_icon(to: Control, picture: String, does: String, action: Callable) -> Button:
+	var button := _add_button(to, "", action)
+	button.icon = load("res://icons/%s.svg" % picture)
+	button.expand_icon = true
+	button.tooltip_text = does
+	button.custom_minimum_size = Vector2(38, 38)
+	return button
+
+
+## Marks the button that starts a race.
+static func paint_green(button: Button) -> void:
+	for state: String in ["normal", "hover", "pressed"]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = Color(0.18, 0.62, 0.27) if state == "normal" else Color(0.24, 0.72, 0.34)
+		box.set_corner_radius_all(4)
+		box.set_content_margin_all(4)
+		box.content_margin_left = 14
+		box.content_margin_right = 14
+		button.add_theme_stylebox_override(state, box)
 
 
 func _add_tray_part(tray: Control, id: String) -> void:

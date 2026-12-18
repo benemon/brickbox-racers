@@ -1,6 +1,6 @@
 class_name PictureButton
 extends Button
-## A shiny 4 x 4 tile, with a sticker of a model and its name.
+## A 4 x 4 tile, with a picture of a model and its name.
 
 const SIZE := 4.0 * Plate.SQUARE - Plate.GAP
 
@@ -32,7 +32,6 @@ func _init(caption: String, visual: Node3D, middle: Vector3, view: Vector3, span
 	custom_minimum_size = Plate.tile_size(4, 4)
 	for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
 		add_theme_stylebox_override(state, Plate.tile(state != "normal"))
-	draw.connect(Plate.shine.bind(self))
 	focus_mode = Control.FOCUS_NONE
 
 
