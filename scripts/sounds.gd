@@ -16,7 +16,7 @@ const VOLUMES: Dictionary[String, float] = {
 ## The bus with the echo of a big room, and what is heard through it.
 const ROOM := &"Workshop"
 const IN_ROOM: Array[String] = ["hammer", "tinker", "drill", "step"]
-## The bus that makes a voice sound more like an engine and less like its owner.
+## The bus the engine noises share, so one switch mutes them all.
 const ENGINES := &"Engines"
 
 static var _streams: Dictionary[String, AudioStreamRandomizer] = {}

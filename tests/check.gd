@@ -1359,8 +1359,8 @@ func _check_engine_sound() -> void:
 			or (engine.get_parent() == car and engine.loops["idle"].volume_linear == 0.0
 			and engine.loops["flat"].volume_linear == 0.0))
 	var bus := AudioServer.get_bus_index(Sounds.ENGINES)
-	_check("engine noises are disguised and the tyres are not", bus > 0 and AudioServer.get_bus_effect_count(bus) == 3
-			and AudioServer.get_bus_effect(bus, 0) is AudioEffectDistortion
+	_check("engine noises share a bus with a chorus and the tyres do not", bus > 0 and AudioServer.get_bus_effect_count(bus) == 1
+			and AudioServer.get_bus_effect(bus, 0) is AudioEffectChorus
 			and engine.shot.bus == Sounds.ENGINES and engine.loops["idle"].bus == Sounds.ENGINES
 			and engine.screech.bus == &"Master")
 	for sound in EngineSound.LOOPS:

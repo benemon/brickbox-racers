@@ -30,12 +30,6 @@ The garage is an LDraw model too, `scenery/garage.ldr`, so it can be changed in 
 
 `STUD_HOLD` in `scripts/structure.gd` sets how strong a stud is.
 
-## Engine and tyre noises
-
-These are not in the repository, and without them the cars are silent. They are takes in
-`sounds/` named `<sound>_a_<n>.wav` for the player's car and `<sound>_b_<n>.wav` for the rivals',
-where the sound is `idle`, `flat`, `rev`, `slow`, `gear`, `jet` or `screech`.
-
 ## Rivals
 
 Each rival is a driver from a file in `rivals/`. In a race each is given a car by lot from the
