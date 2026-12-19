@@ -31,6 +31,8 @@ const DAMPING := Vector2(3.0, 4.0)
 ## A spring squeezed this many times further than the standing car squeezes it starts
 ## to stiffen, so a wheel carrying more than its share stays out of the mudguard.
 const FIRM_FROM := 1.2
+## The most a spring stiffens. With no limit, a hard hit throws the car into the air.
+const FIRMEST := 4.0
 ## How far a wheel's solid core stops short of the tread, so that it stays off the
 ## ground when the car squats.
 const GROUND_CLEARANCE := 0.18
@@ -205,7 +207,7 @@ func _apply_tyres() -> void:
 		var on_tarmac := Track.is_tarmac(node.global_position)
 		node.wheel_friction_slip = wheel.grip_tarmac if on_tarmac else wheel.grip_rough
 		var squeezed := node.wheel_rest_length - (_top(node) - node.position.y)
-		var firmer := maxf(1.0, squeezed / (standing * FIRM_FROM)) ** 3
+		var firmer := minf(maxf(1.0, squeezed / (standing * FIRM_FROM)) ** 3, FIRMEST)
 		node.suspension_stiffness = SPRING * firmer
 		# A firmer spring needs more damping to settle as soon.
 		node.damping_compression = DAMPING.x * sqrt(firmer)

@@ -72,6 +72,7 @@ func _run() -> void:
 	await _check_balance()
 	await _check_loose_parts()
 	await _check_three_wheels()
+	await _check_hard_landing()
 
 	_lift("res://tests/cars/low_light.ldr")
 	var stock := {}
@@ -2918,6 +2919,27 @@ func _check_loose_parts() -> void:
 			and garage._help.button_pressed and kept.get_value("game", "seen_help", false))
 	DirAccess.remove_absolute(path)
 	DirAccess.remove_absolute(SavedGame.folder + Garage.LIFT)
+
+
+func _check_hard_landing() -> void:
+	var holder := Node3D.new()
+	root.add_child(holder)
+	holder.add_child(_ground())
+	var car := Car.new(LdrLoader.load_car(Garage.STOCK_FOLDER + "Racing truck.ldr"))
+	holder.add_child(car)
+	car.place(Vector3.ZERO, Vector3.BACK)
+	await _wait(1.0)
+	var rest := car.global_position.y
+	car.global_position.y += 2.0
+	var has_landed := false
+	var rebound := 0.0
+	for i in 240:
+		await physics_frame
+		has_landed = has_landed or car.global_position.y < rest + 0.02
+		if has_landed:
+			rebound = maxf(rebound, car.global_position.y - rest)
+	_check("a car dropped 2 m lands without being thrown back up (%.2f m)" % rebound, has_landed and rebound < 0.4)
+	holder.queue_free()
 
 
 func _check_three_wheels() -> void:
