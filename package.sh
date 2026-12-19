@@ -22,7 +22,7 @@ pack() {
 	rm -rf "build/$name" "build/$name.tar.gz" "build/$name.zip"
 	mkdir -p "build/$name/licences"
 	godot --headless --path "$stage" --export-release "$1" "$PWD/build/$name/$3"
-	cp -R "$stage/README.md" "$stage/screenshots" "build/$name/"
+	cp -R "$stage/README.md" "$stage/LICENSE" "$stage/LICENSES.md" "$stage/screenshots" "build/$name/"
 	cp ldraw/CAlicense.txt ldraw/CAlicense4.txt "$stage/Godot.txt" "build/$name/licences/"
 	case $2 in
 		windows_*) (cd build && zip -qr "$name.zip" "$name") ;;

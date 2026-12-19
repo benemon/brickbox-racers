@@ -84,7 +84,7 @@ This builds what is committed into `build/` as three archives, with their SHA-25
 `build/checksums.txt`: `brickbox-racers_v0.1.0_darwin_arm64.tar.gz` for a Mac with Apple silicon,
 `..._windows_amd64.zip` for Windows and `..._linux_amd64.tar.gz` for Linux, both on x86-64. It
 needs Godot's export templates (Editor, Manage Export Templates). Each archive holds the game,
-`README.md` with its pictures, and the licences of Godot and the LDraw parts. The game carries only the LDraw files
+`README.md` with its pictures, `LICENSE`, `LICENSES.md`, and the licences of Godot and the LDraw parts. The game carries only the LDraw files
 it uses, about 2,100 of them, so add a part to `data/parts.json` and the next build carries it.
 
 Pushing a `v*` tag runs the same script on GitHub and uploads the archives to a draft release.

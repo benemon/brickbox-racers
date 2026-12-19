@@ -174,6 +174,9 @@ available under the Open Database License.
 
 The game is made with [Godot](https://godotengine.org).
 
+The game's code is under the MIT licence. [LICENSES.md](LICENSES.md) lists the terms for everything
+else.
+
 LEGO is a trademark of the LEGO Group, which does not sponsor or endorse this project.
 
 ## Development
