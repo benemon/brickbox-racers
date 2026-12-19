@@ -5,6 +5,7 @@
 set -eu
 cd "$(dirname "$0")"
 version=${1:-$(git describe --tags --always --dirty)}
+case $version in (*[!A-Za-z0-9._-]*) echo "refusing version: $version" >&2; exit 1 ;; esac
 stage=build/stage
 rm -rf "$stage"
 mkdir -p "$stage"

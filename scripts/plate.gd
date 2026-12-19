@@ -49,6 +49,8 @@ static func tile(is_lit: bool) -> StyleBoxFlat:
 
 ## Outlines a tile while it is the one picked.
 static func show_selected(card: Button) -> void:
-	card.draw.connect(func() -> void:
-		if card.button_pressed:
-			card.draw_rect(Rect2(Vector2.ZERO, card.size).grow(-2.0), WRITING, false, 4.0))
+	for state: String in ["pressed", "hover_pressed"]:
+		var box := tile(true)
+		box.border_color = WRITING
+		box.set_border_width_all(4)
+		card.add_theme_stylebox_override(state, box)
