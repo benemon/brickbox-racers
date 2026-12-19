@@ -2,20 +2,23 @@
 
 ## Run from source
 
-Needs Godot 4.8.
+Needs Godot 4.8 and the LDraw parts library (about 600 MB). The game reads brick shapes, studs and
+tubes from the library while it runs. Without it the game draws plain boxes, and the garage cannot
+build.
 
-```bash
-godot --path .
-```
+1. Install the library into the repository:
 
-The game reads brick shapes, studs and tubes from the LDraw parts library while it runs. Without
-the library it draws plain boxes, and the garage cannot build. To install it (about 600 MB):
+   ```bash
+   curl -LO https://library.ldraw.org/library/updates/complete.zip
+   unzip -q complete.zip 'ldraw/*'
+   touch ldraw/.gdignore
+   ```
 
-```bash
-curl -LO https://library.ldraw.org/library/updates/complete.zip
-unzip -q complete.zip 'ldraw/*'
-touch ldraw/.gdignore
-```
+2. Run the game:
+
+   ```bash
+   godot --path .
+   ```
 
 ## Cars, drivers and scenery
 
@@ -34,22 +37,23 @@ The garage is an LDraw model too, `scenery/garage.ldr`, so it can be changed in 
 
 Each rival is a driver from a file in `rivals/`. In a race each is given a car by lot from the
 cars of the game being played and the stock ones, so two may get the same car, or the player's.
+Only cars with power and a seat are in the lot. In Rivals the lot is the stock cars.
 Where they start, their lanes and their skill are in `GRID` in `scripts/racer.gd`.
 
 A rival drives flat out on the straights and slows for a bend to what its car's tyres hold and its
 height allows, so a car is as quick or as slow in a rival's hands as in the player's. Skill is the
-share of that a driver uses. A rival more than 10 metres ahead of the player eases off, and one
-behind pushes on, by up to a fifth at 60 metres; half that under Mean rules. None goes faster than
+share of that a driver uses. In a one-player race, a rival more than 10 metres ahead of the player eases off, and one behind
+pushes on, by up to a fifth at 60 metres. Under Mean rules it is half that. None goes faster than
 its car can.
 
 They break like any other car, and go back to the track after 4 seconds stuck, wrecked or off it.
 Under Mean, a rival that cannot move for 10 seconds is out. In a derby they go for whoever is
-nearest. The cars in `rivals/` themselves lap the test track outside the garage.
+nearest. Under Mean they count a player as nearer than they are. The cars in `rivals/` themselves lap the test track outside the garage.
 
 ## Circuits
 
 Circuits are in `data/circuits.json`, with distances in metres. `corners` lists each bend as x, z
-and radius; a radius of 0 is a point on a straight. The first corner is the start line. `scenery`
+and radius. A radius of 0 is a point on a straight. The first corner is the start line. `scenery`
 places models from `scenery/` at a distance round the lap (`at`) and to the left (`side`; negative
 is right). `every` and `count` repeat one, and `turn` rotates it in degrees. Minifigures set the
 scale of the buildings: each has a door they fit through.
@@ -57,15 +61,12 @@ scale of the buildings: each has a door they fit through.
 The test track outside the garage is in the same file, but not in the Track list. It has the
 garage at its origin, and `pit` lists the bends of its pit lane.
 
-Circuit shapes are adapted from OpenStreetMap data, so `data/circuits.json` is under the Open
-Database License.
-
 ## Saved games
 
-Each game is a folder in `games/` under Godot's user data folder for the project, with its cars in
-`cars/` and the car on the lift in `lift.ldr`. On a Mac that is
-`~/Library/Application Support/Godot/app_userdata/Brickbox Racers/games/`. Cars saved before there
-were games are copied into the first one.
+Each game is a folder in `games/` under Godot's
+[user data folder](https://docs.godotengine.org/en/stable/tutorials/io/data_paths.html#accessing-persistent-user-data-user)
+for the project, `Godot/app_userdata/Brickbox Racers/`. Its cars are in `cars/` and the car on the
+lift is `lift.ldr`.
 
 ## Checks
 
@@ -76,16 +77,18 @@ godot --headless --fixed-fps 60 --path . --script tests/check.gd
 
 ## Package a release
 
+Needs `godot` on the path, Godot's export templates for macOS, Windows and Linux (Editor, Manage
+Export Templates), and the LDraw library in `ldraw/`.
+
 ```bash
 ./package.sh v0.1.0
 ```
 
 This builds what is committed into `build/` as three archives, with their SHA-256 sums in
 `build/checksums.txt`: `brickbox-racers_v0.1.0_darwin_arm64.tar.gz` for a Mac with Apple silicon,
-`..._windows_amd64.zip` for Windows and `..._linux_amd64.tar.gz` for Linux, both on x86-64. It
-needs Godot's export templates (Editor, Manage Export Templates). Each archive holds the game,
-`README.md` with its pictures, `LICENSE`, `LICENSES.md`, and the licences of Godot and the LDraw parts. The game carries only the LDraw files
-it uses, about 2,100 of them, so add a part to `data/parts.json` and the next build carries it.
+`..._windows_amd64.zip` for Windows and `..._linux_amd64.tar.gz` for Linux, both on x86-64. Each
+archive holds the game, `README.md` with its pictures, `LICENSE`, `LICENSES.md`, and the licences
+of Godot and the LDraw parts. The game carries only the LDraw files it uses, about 2,100 of them, so add a part to `data/parts.json` and the next build carries it.
 
 Pushing a `v*` tag runs the same script on GitHub and uploads the archives to a draft release.
 Publishing the draft is done by hand.

@@ -9,8 +9,17 @@ drives, and a hard enough crash breaks it.
 
 ## Get the game
 
-Download the archive for your computer from the
-[releases page](https://github.com/benemon/brickbox-racers/releases) and unpack it.
+1. Download the archive for your computer from the
+   [releases page](https://github.com/benemon/brickbox-racers/releases).
+2. Unpack it.
+3. On a Mac, clear the quarantine flag from the unpacked folder in Terminal. The game is not
+   signed by Apple, so macOS refuses to open a downloaded copy without this.
+
+   ```sh
+   xattr -dr com.apple.quarantine brickbox-racers_<version>_darwin_arm64
+   ```
+
+4. Open the game.
 
 | Computer | Archive | Open |
 |---|---|---|
@@ -18,16 +27,15 @@ Download the archive for your computer from the
 | Windows, x86-64 | `brickbox-racers_<version>_windows_amd64.zip` | `Brickbox Racers.exe` |
 | Linux, x86-64 | `brickbox-racers_<version>_linux_amd64.tar.gz` | `brickbox-racers.x86_64` |
 
-The game is not signed. On a Mac, macOS refuses to open a downloaded copy at first. Clear the
-quarantine flag from the unpacked folder in Terminal:
-
-```sh
-xattr -dr com.apple.quarantine brickbox-racers_<version>_darwin_arm64
-```
-
 Windows may warn about an unknown publisher before it runs the game.
 
-`checksums.txt` on the releases page lists the SHA-256 of each archive.
+To check a download, compare its SHA-256 with the one in `checksums.txt` on the releases page.
+
+| Computer | Command |
+|---|---|
+| Mac | `shasum -a 256 <archive>` |
+| Windows | `certutil -hashfile <archive> SHA256` |
+| Linux | `sha256sum <archive>` |
 
 ## Start playing
 
@@ -36,7 +44,7 @@ start from a ready-made driver. The same driver races every car.
 
 ![The driver maker, with the ready-made drivers](screenshots/driver.jpg)
 
-Then pick the rules. They last for the whole game.
+Then pick the rules. They last for the whole game. A test drive always follows Normal.
 
 | Rules | A wrecked car |
 |---|---|
@@ -64,7 +72,7 @@ again.
 | Ctrl-Z, or Cmd-Z on a Mac | Undo |
 | H | Help |
 
-Parts put down on the floor stay there, see-through, until you open another car or quit. They are
+Parts put down on the floor stay there, see-through, until you open or start another car, or leave the game. They are
 not part of the car. They add no weight, are not saved with it and do not race.
 
 The strip along the top has the way back to the menu, New, Save and Load, the car's name, Test
@@ -87,8 +95,9 @@ the arrow, the further off balance.
 Only Save adds a car to your saved cars. The car on the lift is kept as it is when you leave the
 garage, saved or not. New and Load ask before losing changes.
 
-Load shows your saved cars and six stock ones. Double-click a car to load it, or click its name to
-change it. The buttons at the bottom do the same, and delete. A stock car opens as a copy.
+Load shows your saved cars and six stock ones. Double-click a car to load it. Click the name
+of a selected saved car to rename it. The buttons at the bottom load, rename and delete. A stock
+car opens as a copy and cannot be renamed or deleted.
 
 ## Drive
 
@@ -100,8 +109,9 @@ change it. The buttons at the bottom do the same, and delete. A stock car opens 
 | Esc, or the menu button | Stop the game and open the menu |
 
 The look, scroll and zoom controls from the garage work on the track too. The menu offers resume,
-rebuild the car, restart, and back to the garage. The map in the top right corner shows every car.
-Yours is red.
+restart, and the way back to the garage or the Rivals menu. Under Normal rules, and in any test
+drive, it also offers Rebuild, which repairs the car. The map in the top right corner shows every
+car. Yours is red. In Rivals, the right-hand player's is magenta.
 
 ![A race, with the map, lap, speed and place](screenshots/race.jpg)
 
@@ -110,7 +120,7 @@ weight, where the hit lands and how many studs hold each part all count. Hits be
 damage. Smashed scenery stays smashed until the race restarts. The saved car never changes.
 
 After 5 seconds off the track, or if it tips over, the car is put back with its damage. A car that
-loses its driver, all its wheels or all its power is wrecked. The Rebuild button repairs it.
+loses its driver, all its wheels or all its power is wrecked.
 
 ## Game modes
 
@@ -121,10 +131,10 @@ and laps.
 |---|---|
 | Test drive | The track outside the garage, with no clock. The car can go anywhere. It shows the top speed and the best time from standing to 30 mph. Stopping in the garage again goes back to building. |
 | Race | One to three rivals, over the laps you picked. The big number is your place. The first three home stand on the podium. |
-| Time trial | No rivals and no end. |
-| Brick Derby | Eight cars in a walled bowl. Nothing is repaired or put back. A car that cannot drive, or that stays within 5 metres for 10 seconds, is out. The last one driving wins. |
+| Time trial | No rivals and no last lap. Under Mean rules it ends if the car is wrecked. |
+| Brick Derby | Eight cars in a walled bowl. Nothing is repaired. A car that tips over is stood up again where it is. A car that cannot drive, or that stays within 5 metres for 10 seconds, is out. The last one driving wins. |
 
-A lap counts if the car keeps to the track all the way round. Each car's best lap on each circuit
+A lap counts if the car drives on the tarmac in each of the track's 16 stretches, in order. Each car's best lap on each circuit
 is kept under its name.
 
 ![A Brick Derby in the bowl](screenshots/derby.jpg)
@@ -133,8 +143,8 @@ is kept under its name.
 
 Rivals, on the main menu, is for two players on one screen, each with their own half. Each player
 picks a ready-made car with its driver, or a saved game. A saved game's driver takes any of its
-cars or the ready-made ones. Pick a race or a derby. For a race, pick the track, laps, rules and
-up to three computer cars. A derby always has eight cars.
+cars or the ready-made ones. Pick a race or a derby, and the rules. For a race, also pick the track, laps
+and up to three computer cars. A derby always has eight cars.
 
 ![Rivals, with a half of the screen each](screenshots/rivals.jpg)
 
@@ -147,35 +157,29 @@ Nothing from Rivals is kept in a saved game.
 
 ## Saved games
 
-Each game keeps its own driver, rules, cars, best laps and wins. A win is finishing a race first.
+Each game keeps its own driver, rules, cars, best laps and wins. A win is finishing a race first, or being the last car driving in a derby.
 Deleting a game moves it to the Bin.
 
 ## Credits
 
-Part models come from the [LDraw parts library](https://www.ldraw.org), by the LDraw community,
-licensed under CC BY 2.0 and CC BY 4.0. The licences are in the `licences` folder of each archive.
+Part models come from the [LDraw parts library](https://www.ldraw.org), by the LDraw community.
 
-The sounds are cut from public domain (CC0)
-recordings on [Freesound](https://freesound.org), by _lourii (491745), 18hiltc (203939), c_sander
+The sounds are cut from recordings on [Freesound](https://freesound.org), by _lourii (491745), 18hiltc (203939), c_sander
 (721040, 721043), craigsmith (438421), cribbler (376500), flashtrauma (401803), foxfire (844254),
 laurawebdev (257246), liezeldippenaar (707542, 707543), monotraum (376195), pappabert (417983)
 and sampson021 (262584).
 
-The icons are from [Lucide](https://lucide.dev), under the ISC licence, except the balance icon.
+The icons are from [Lucide](https://lucide.dev), except the balance icon.
 
 The music is "Limit 70" and, on the podium, "Mighty Like Us", both by Kevin MacLeod
-(incompetech.com), licensed under
-[Creative Commons: By Attribution 4.0](https://creativecommons.org/licenses/by/4.0/).
-"Limit 70" has been compressed to a smaller file.
+(incompetech.com). "Limit 70" has been compressed to a smaller file.
 
 Circuit shapes and the places of buildings and trees are adapted from
-[OpenStreetMap](https://www.openstreetmap.org/copyright) data, © OpenStreetMap contributors,
-available under the Open Database License.
+[OpenStreetMap](https://www.openstreetmap.org/copyright) data, © OpenStreetMap contributors.
 
 The game is made with [Godot](https://godotengine.org).
 
-The game's code is under the MIT licence. [LICENSES.md](LICENSES.md) lists the terms for everything
-else.
+[LICENSES.md](LICENSES.md) lists the licence of each part of the game.
 
 LEGO is a trademark of the LEGO Group, which does not sponsor or endorse this project.
 
