@@ -5,7 +5,7 @@ Copyright (c) 2026 Benjamin Holmes, except where another owner is named below.
 | What | Where | Terms |
 |---|---|---|
 | Code, project files and anything not listed below | `scripts/`, `scenes/`, `tools/`, `tests/check.gd`, `.github/`, `data/parts.json`, `data/driver_parts.json`, and the files at the top level | MIT, in [LICENSE](LICENSE) |
-| Cars, drivers, scenery, pictures and documents | `cars/`, `drivers/`, `rivals/`, `scenery/`, `screenshots/`, the `.ldr` files in `tests/`, `icons/balance.svg`, `README.md`, `DEVELOPMENT.md` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Cars, drivers, scenery, pictures and documents | `cars/`, `drivers/`, `rivals/`, `scenery/`, `screenshots/`, `icon.png`, the `.ldr` files in `tests/`, `icons/balance.svg`, `README.md`, `DEVELOPMENT.md` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Engine and tyre noises | `sounds/*_a_*`, `sounds/*_b_*` | All rights reserved. They are included for use in this game only. |
 | Circuits | `data/circuits.json` | [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). Adapted from OpenStreetMap data, © OpenStreetMap contributors. |
 | Music | `music/` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). "Limit 70" and "Mighty Like Us" by Kevin MacLeod (incompetech.com). "Limit 70" has been compressed to a smaller file. |
