@@ -1,9 +1,8 @@
 extends SceneTree
-## Copies the LDraw files the game uses into a folder, for a build to carry in place of the
-## whole library. Run with: godot --headless --path . --script tools/ldraw_subset.gd -- <folder>
+## Copies the LDraw files a copy of the game uses into its ldraw folder, for a build to carry in
+## place of the whole library. Run with: godot --headless --path . --script tools/ldraw_subset.gd -- <copy>
 
-const SOURCES: Array[String] = ["res://scripts/", "res://data/", "res://cars/", "res://drivers/",
-		"res://rivals/", "res://scenery/"]
+const SOURCES: Array[String] = ["scripts/", "data/", "cars/", "drivers/", "rivals/", "scenery/"]
 const FOLDERS: Array[String] = ["parts/", "p/"]
 ## Read whole, not as models.
 ## A part ID that is made up as the game runs is at least this long, with its "%s".
@@ -14,13 +13,14 @@ var _wanted: Dictionary[String, bool] = {}
 
 
 func _initialize() -> void:
-	var to := OS.get_cmdline_user_args()[0].path_join("")
+	var copy := OS.get_cmdline_user_args()[0].path_join("")
+	var to := copy + "ldraw/"
 	var words := RegEx.create_from_string("[A-Za-z0-9_%-]+")
 	var parts := DirAccess.get_files_at(LDrawLibrary.ROOT + "parts/")
 	for folder in SOURCES:
-		for file in DirAccess.get_files_at(folder):
+		for file in DirAccess.get_files_at(copy + folder):
 			# Any word that names a part may be one, so too many are kept, never too few.
-			for found in words.search_all(FileAccess.get_file_as_string(folder + file)):
+			for found in words.search_all(FileAccess.get_file_as_string(copy + folder + file)):
 				var word := found.get_string().to_lower()
 				if word.contains("%s") and word.length() >= MADE_UP:
 					for part in parts:

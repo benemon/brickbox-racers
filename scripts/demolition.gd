@@ -34,6 +34,9 @@ func watch(body: RigidBody3D) -> void:
 	body.max_contacts_reported = CONTACTS
 	_before[body] = [body.linear_velocity, body.angular_velocity]
 	body.tree_exiting.connect(func() -> void: _before.erase(body))
+	if body is Car:
+		# Or being stood still would count as a hit on whatever it was touching.
+		body.placed.connect(func() -> void: _before[body] = [Vector3.ZERO, Vector3.ZERO])
 
 
 func _physics_process(delta: float) -> void:
@@ -119,7 +122,8 @@ func _break(body: RigidBody3D) -> void:
 	var holder: Node = body.get_parent()
 	if body is Car:
 		holder = body.lost
-	var from := body.global_transform.translated_local(-_centre(body))
+	# The body's origin is not the origin of the LDraw model it was built from.
+	var from := body.global_transform.translated_local(-(body.data.centre_of_gravity if body is Car else body.centre))
 	var speed := body.linear_velocity
 	var spin := body.angular_velocity
 	var middle := body.global_position
@@ -143,6 +147,3 @@ func _break(body: RigidBody3D) -> void:
 		body.queue_free()
 
 
-## Where a body's origin is in the LDraw model it was built from.
-func _centre(body: RigidBody3D) -> Vector3:
-	return body.data.centre_of_gravity if body is Car else body.centre

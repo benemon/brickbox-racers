@@ -39,10 +39,11 @@ func _draw() -> void:
 		draw_rect(_to_map * Track.GARAGE, Color.FIREBRICK)
 	draw_polyline(_outline, Color.BLACK, 10.0, true)
 	draw_polyline(_outline, Color.WHITE, 6.0, true)
-	var across := Track.at(0.0).basis.x * Track.HALF_WIDTH * 1.8
-	var start := Vector2(across.x, across.z)
-	var line := Track.line.get_point_position(0)
-	draw_line(_to_map * (line - start), _to_map * (line + start), Color.BLACK, 4.0)
+	if Track.arena == 0.0:
+		var across := Track.at(0.0).basis.x * Track.HALF_WIDTH * 1.8
+		var start := Vector2(across.x, across.z)
+		var line := Track.line.get_point_position(0)
+		draw_line(_to_map * (line - start), _to_map * (line + start), Color.BLACK, 4.0)
 	# The player's car is listed first, and drawn last so that it is never hidden.
 	var listed := cars.keys()
 	listed.reverse()

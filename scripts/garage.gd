@@ -16,6 +16,11 @@ const LABEL_FONT_SIZE := 20
 const FLOOR := 144.0
 const LIFT_LEAST := 24.0
 const BALANCE_RADIUS := 0.16
+## How long the arrow's shaft is, in metres, when the centre of mass is as far from the
+## middle of the wheels as the furthest wheel. Its head is always whole, so that the
+## smallest lean still shows which way.
+const TIP_LENGTH := 4.0
+const TIP_HEAD := 0.3
 ## How see-through a part is in hand or lying on the floor.
 const LOOSE_FADE := 0.6
 ## Half the size of the space clear of furniture, and its height, in metres.
@@ -40,6 +45,7 @@ const LIFT_FACTS := "lift.cfg"
 static var car_path := ""
 ## Which kind of race the Race panel was last set to.
 static var race_mode := Main.Mode.RACE
+static var race_derby := false
 ## Whether the car's centre of mass is marked.
 static var marks_balance := false
 ## Lumps of parts lying on the garage floor, in LDU with the floor at no height. They
@@ -50,7 +56,10 @@ var build := Build.new()
 ## The parts in hand. The first is the one under the pointer.
 var held: Array[CarData.Part] = []
 ## Whether the car has been changed since it was saved or loaded.
-var is_changed := false
+var is_changed := false:
+	set(value):
+		is_changed = value
+		_unsaved.text = "Unsaved" if value else ""
 
 ## Whether what is in hand came off the car or the floor, so that undoing puts it back.
 var _held_is_from_car := false
@@ -74,17 +83,23 @@ var _centre := Vector3.ZERO
 ## Whether a left drag began on empty space, so turns the camera.
 var _left_turns := false
 var _name_box := LineEdit.new()
+var _unsaved := Label.new()
 var _message := Label.new()
 var _report := Label.new()
 ## The lumps on the floor in the car's own LDU, worked out as they are asked for.
 var _raised_lumps: Dictionary[int, Array] = {}
 ## A ball at the car's centre of mass, seen through the car.
 var _balance := MeshInstance3D.new()
+## Which way the car's weight leans from the middle of its wheels: the way it is likely to tip.
+var _tip := _arrow(Color.ORANGE_RED)
 var _tray := PanelContainer.new()
+var _colours := HBoxContainer.new()
 var _views := TabContainer.new()
 var _help: Button
 var _help_box := PanelContainer.new()
 var _race_panel := PopupPanel.new()
+var _load_panel := PopupPanel.new()
+var _cars: CarList
 var _driver_view := Plate.new()
 ## The driver in the car, or null.
 var _driver: SeatedDriver
@@ -121,7 +136,8 @@ func _input(event: InputEvent) -> void:
 	elif event.button_index == MOUSE_BUTTON_LEFT and not held.is_empty():
 		var over_tray := _is_over_tray(_pointer)
 		if event.pressed:
-			if over_tray:
+			# A colour is for the part in hand; anywhere else on the tray puts it back.
+			if over_tray and not _colours.get_global_rect().has_point(_pointer):
 				_drop()
 		elif over_tray and not _is_over_tray(_pressed_at):
 			_drop()
@@ -134,7 +150,8 @@ func _input(event: InputEvent) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		var turning: int = MOUSE_BUTTON_MASK_RIGHT | (MOUSE_BUTTON_MASK_LEFT if _left_turns else 0)
-		if event.button_mask & turning:
+		# A drag that began on the tray is the tray's, such as its scroll bar.
+		if event.button_mask & turning and not _is_over_tray(_pressed_at):
 			_orbit(event.relative * ORBIT_PER_PIXEL)
 	elif event is InputEventPanGesture:
 		# macOS turns a swipe sideways while Shift is down.
@@ -336,11 +353,11 @@ func keep() -> void:
 	facts.save(SavedGame.folder + LIFT_FACTS)
 
 
-## The car on the lift, as the race runs it.
-static func kept() -> CarData:
+## The car on a game's lift, as the race runs it.
+static func kept(game := SavedGame.folder) -> CarData:
 	var facts := ConfigFile.new()
-	facts.load(SavedGame.folder + LIFT_FACTS)
-	var car := LdrLoader.load_car(SavedGame.folder + LIFT)
+	facts.load(game + LIFT_FACTS)
+	var car := LdrLoader.load_car(game + LIFT)
 	car.name = facts.get_value("lift", "name", "")
 	return car
 
@@ -366,6 +383,7 @@ func _race(mode: Main.Mode) -> void:
 	elif _seat_driver():
 		keep()
 		Main.mode = mode
+		Main.derby = race_derby and mode == Main.Mode.RACE
 		get_tree().change_scene_to_file("res://scenes/main.tscn")
 
 
@@ -395,6 +413,7 @@ func _start_new() -> void:
 
 
 func open(path: String) -> void:
+	_load_panel.hide()
 	car_path = path
 	_name_box.text = path.get_file().get_basename()
 	if path.begins_with(STOCK_FOLDER):
@@ -446,6 +465,18 @@ static func with_driver(parts: Array[CarData.Part], id: String) -> Array[CarData
 		elif not is_driven:
 			result.append(LdrLoader.make_part(id, "16", part.placement))
 			is_driven = true
+	return result
+
+
+## The same, and if nobody was in it the driver takes the first seat. A car can be saved
+## before its driver has got in.
+static func seated(parts: Array[CarData.Part], id: String) -> Array[CarData.Part]:
+	var result := with_driver(parts, id)
+	if not result.any(func(part: CarData.Part) -> bool: return part.spec.role == "driver"):
+		for part in parts:
+			if part.spec.role == "seat":
+				result.append(LdrLoader.make_part(id, "16", part.placement))
+				break
 	return result
 
 
@@ -615,6 +646,28 @@ func _meet_car(parts: Array[CarData.Part]) -> void:
 	$Lift.position.y = -_underside(parts) * LdrLoader.METRES_PER_LDU
 
 
+## An arrow that points up, drawn over the car: a shaft one metre long, then a head.
+static func _arrow(colour: Color) -> Node3D:
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = colour
+	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	paint.no_depth_test = true
+	paint.render_priority = RenderingServer.MATERIAL_RENDER_PRIORITY_MAX
+	var arrow := Node3D.new()
+	# Each is a radius at the bottom, a radius at the top, and a height.
+	for shape: Vector3 in [Vector3(0.04, 0.04, 1.0), Vector3(0.12, 0.0, TIP_HEAD)]:
+		var mesh := CylinderMesh.new()
+		mesh.bottom_radius = shape.x
+		mesh.top_radius = shape.y
+		mesh.height = shape.z
+		mesh.material = paint
+		var drawn := MeshInstance3D.new()
+		drawn.mesh = mesh
+		arrow.add_child(drawn)
+	arrow.visible = false
+	return arrow
+
+
 ## Where the lift meets the car, in LDU: the lowest part above the lift.
 static func _underside(parts: Array[CarData.Part]) -> float:
 	var lift := AABB(Vector3(-20, -10000, -20), Vector3(40, 20000, 40))
@@ -665,6 +718,21 @@ func _show_report() -> void:
 	_report.text = "" if build.parts.is_empty() else "\n".join(lines)
 	_balance.visible = marks_balance and not build.parts.is_empty()
 	_balance.position = car.centre_of_gravity
+	var middle := Vector3.ZERO
+	for wheel in car.wheels:
+		middle += wheel.position / car.wheels.size()
+	var reach := 0.0
+	for wheel in car.wheels:
+		reach = maxf(reach, ((wheel.position - middle) * Vector3(1, 0, 1)).length())
+	var lean := (car.centre_of_gravity - middle) * Vector3(1, 0, 1)
+	_tip.visible = _balance.visible and reach > 0.0 and not lean.is_zero_approx()
+	if _tip.visible:
+		var length := TIP_LENGTH * lean.length() / reach
+		_tip.transform = Transform3D(Basis(Quaternion(Vector3.UP, lean.normalized())),
+				car.centre_of_gravity + lean.normalized() * BALANCE_RADIUS)
+		_tip.get_child(0).scale.y = length
+		_tip.get_child(0).position.y = length / 2.0
+		_tip.get_child(1).position.y = length + TIP_HEAD / 2.0
 
 
 func _orbit(amount: Vector2) -> void:
@@ -770,10 +838,21 @@ func _build_interface() -> void:
 	_tray.resized.connect(func() -> void: bar.get_parent().offset_right = -_tray.size.x)
 	add_icon(bar, "new", "New", ask_for_new)
 	add_icon(bar, "save", "Save", save)
-	add_icon(bar, "load", "Load", func() -> void: _views.current_tab = 1)
+	var load_button := add_icon(bar, "load", "Load", Callable())
+	load_button.pressed.connect(func() -> void:
+		_cars.refresh()
+		_load_panel.popup()
+		_load_panel.position = Vector2i(load_button.get_screen_position() + Vector2(0.0, load_button.size.y + 10.0)))
+	_load_panel.theme = tray_theme()
+	_cars = CarList.new(self)
+	_load_panel.add_child(_cars)
+	add_child(_load_panel)
 	_name_box.custom_minimum_size.x = 200
 	_name_box.text_submitted.connect(func(_text: String) -> void: _name_box.release_focus())
 	bar.add_child(_name_box)
+	# Room for the word, so that the bar does not shift when it comes and goes.
+	_unsaved.custom_minimum_size.x = 110
+	bar.add_child(_unsaved)
 	_add_button(bar, "Test drive", _race.bind(Main.Mode.TEST_DRIVE))
 	var race := _add_button(bar, "Race", Callable())
 	race.pressed.connect(func() -> void:
@@ -805,19 +884,24 @@ func _build_interface() -> void:
 				func(number: int) -> void: Racer.count = number),
 		_add_number_menu(choices, "Laps", [1, 3, 5, 10], Main.race_laps,
 				func(number: int) -> void: Main.race_laps = number)]
+	# A derby has its own arena and a full field.
+	var show_menus := func() -> void:
+		circuits.visible = not race_derby
+		for menu in for_a_race:
+			menu.visible = race_mode == Main.Mode.RACE and not race_derby
 	var kinds := ButtonGroup.new()
-	for mode: Main.Mode in [Main.Mode.RACE, Main.Mode.TIME_TRIAL]:
-		var kind := _add_button(modes, "Race" if mode == Main.Mode.RACE else "Time trial", func() -> void:
-			race_mode = mode
-			for menu in for_a_race:
-				menu.visible = mode == Main.Mode.RACE
+	for kind_of: Array in [["Race", Main.Mode.RACE, false], ["Time trial", Main.Mode.TIME_TRIAL, false],
+			["Derby", Main.Mode.RACE, true]]:
+		var kind := _add_button(modes, kind_of[0], func() -> void:
+			race_mode = kind_of[1]
+			race_derby = kind_of[2]
+			show_menus.call()
 			_race_panel.reset_size())
 		kind.toggle_mode = true
 		kind.button_group = kinds
 		kind.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		kind.set_pressed_no_signal(mode == race_mode)
-	for menu in for_a_race:
-		menu.visible = race_mode == Main.Mode.RACE
+		kind.set_pressed_no_signal(kind_of[1] == race_mode and kind_of[2] == race_derby)
+	show_menus.call()
 	paint_green(_add_button(choices, "Start", func() -> void:
 		_race_panel.hide()
 		_race(race_mode)))
@@ -835,6 +919,7 @@ func _build_interface() -> void:
 	ball.material = paint
 	_balance.mesh = ball
 	add_child(_balance)
+	add_child(_tip)
 	add_child(_loose_view)
 
 	_message.position = Vector2(16, 60)
@@ -852,7 +937,7 @@ func _build_interface() -> void:
 			+ "Shift-click: copy a part\n" \
 			+ "A, D: turn it\n" \
 			+ "Delete: remove it\n" \
-			+ "Cmd-Z: undo\n\n" \
+			+ "Ctrl/Cmd-Z: undo\n\n" \
 			+ "CAMERA\n" \
 			+ "Drag space: look\n" \
 			+ "Scroll: up, down\n" \
@@ -900,18 +985,16 @@ func _build_interface() -> void:
 	var column := VBoxContainer.new()
 	column.name = "Parts"
 	_views.add_child(column)
-	_views.add_child(CarList.new(self))
 	_driver_view.name = "Driver"
 	_views.add_child(_driver_view)
 	if LDrawLibrary.is_installed():
 		_show_driver()
-	var colours := HBoxContainer.new()
-	column.add_child(colours)
+	column.add_child(_colours)
 	var group := ButtonGroup.new()
 	for code in SWATCHES:
 		var swatch := make_swatch(code, _set_colour.bind(code), group)
 		swatch.set_pressed_no_signal(code == _colour)
-		colours.add_child(swatch)
+		_colours.add_child(swatch)
 	var tabs := TabContainer.new()
 	tabs.tab_clicked.connect(func(_tab: int) -> void: Sounds.play(self, "rummage"))
 	tabs.clip_tabs = false
@@ -1116,7 +1199,7 @@ func _show_driver() -> void:
 ## so their sizes can be compared.
 func _icon_span(spec: Dictionary) -> float:
 	var span := 0.0
-	for other: Dictionary in LdrLoader.catalogue().values():
-		if other == spec or (spec.role in ["wheel", "tyre"] and other.role == spec.role):
+	for other: Dictionary in LdrLoader.catalogue().values() if spec.role in ["wheel", "tyre"] else [spec]:
+		if other.role == spec.role:
 			span = maxf(span, Vector3(other.size[0], other.size[1], other.size[2]).length() * 0.95)
 	return span

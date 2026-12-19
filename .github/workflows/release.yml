@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   release:
-    # package.sh builds for Apple silicon and signs ad hoc, so it runs on one.
+    # package.sh signs the Apple silicon build ad hoc, so it runs on one.
     runs-on: macos-15
     permissions:
       contents: write      # release creation and asset upload
@@ -25,7 +25,7 @@ jobs:
         with:
           persist-credentials: false
       # The sums in .github/godot.sha512 are from the SHA512-SUMS.txt of Godot's release.
-      - name: Install Godot and its macOS export template
+      - name: Install Godot and its export templates
         run: |
           cd "$RUNNER_TEMP"
           base=https://github.com/godotengine/godot/releases/download/$GODOT
@@ -34,11 +34,13 @@ jobs:
           unzip -q "Godot_v${GODOT}_macos.arm64.zip"
           templates="$HOME/Library/Application Support/Godot/export_templates/$(echo "$GODOT" | tr - .)"
           mkdir -p "$templates" bin
-          unzip -q -j "Godot_v${GODOT}_export_templates.tpz" templates/macos.zip templates/version.txt -d "$templates"
+          unzip -q -j "Godot_v${GODOT}_export_templates.tpz" \
+            templates/macos.zip templates/windows_release_x86_64.exe templates/linux_release.x86_64 \
+            templates/version.txt -d "$templates"
           ln -s "$RUNNER_TEMP/Godot.app/Contents/MacOS/Godot" bin/godot
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      # The library has one address for its current state, so no sum can be pinned; the one
-      # used is in the log. Godot is kept from importing it, as in a working copy.
+      # The sum of the library used is in the log. Godot is kept from importing it, as in a
+      # working copy.
       - name: Download the LDraw parts library
         run: |
           curl -fsSL -o "$RUNNER_TEMP/complete.zip" https://library.ldraw.org/library/updates/complete.zip
@@ -47,7 +49,7 @@ jobs:
           touch ldraw/.gdignore
       # The tag reaches the shell through the environment and is checked before use, since
       # git accepts tag names that would escape any quoting.
-      - name: Build the archive
+      - name: Build the archives
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
@@ -55,10 +57,12 @@ jobs:
           ./package.sh "$RELEASE_TAG"
       # Verify with:
       #   gh attestation verify brickbox-racers_<tag>_darwin_arm64.tar.gz -R benemon/brickbox-racers
-      - name: Attest the archive's provenance
+      - name: Attest the archives' provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
-          subject-path: build/brickbox-racers_*.tar.gz
+          subject-path: |
+            build/brickbox-racers_*.tar.gz
+            build/brickbox-racers_*.zip
       - name: Upload to a draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -67,4 +71,4 @@ jobs:
           prerelease=
           case "$RELEASE_TAG" in (*-*) prerelease=--prerelease;; esac
           gh release create "$RELEASE_TAG" --draft $prerelease --verify-tag --generate-notes \
-            build/brickbox-racers_*.tar.gz build/checksums.txt
+            build/brickbox-racers_*.tar.gz build/brickbox-racers_*.zip build/checksums.txt

@@ -11,6 +11,8 @@ const SECONDS_TO_SETTLE := 0.5
 const PITCH := 0.32
 const DISTANCE := 6.3
 const RISE := 0.8
+## How far the camera keeps from an arena's wall and floor, in metres.
+const WALL_CLEARANCE := 1.0
 
 var target: Car
 ## Measured from directly behind the car.
@@ -68,6 +70,11 @@ func _physics_process(delta: float) -> void:
 	var middle := _focus + Vector3.UP * _rise
 	var offset := Basis.from_euler(Vector3(_pitch, _heading + _yaw, 0)) * Vector3.FORWARD * _distance
 	global_position = global_position.lerp(middle + offset, 1.0 - exp(-FOLLOW_RATE * delta))
+	if Track.arena > 0.0:
+		# Inside the wall, and above the slope up to it.
+		var across := Vector2(global_position.x, global_position.z).limit_length(Track.arena - WALL_CLEARANCE)
+		global_position = Vector3(across.x, global_position.y, across.y)
+		global_position.y = maxf(global_position.y, Track.height(global_position) + WALL_CLEARANCE)
 	look_at(middle)
 
 

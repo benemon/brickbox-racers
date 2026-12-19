@@ -9,11 +9,15 @@ const VOLUMES: Dictionary[String, float] = {
 	"attach": -8.0, "detach": -8.0, "rummage": -14.0,
 	"hammer": -7.0, "tinker": -6.0, "drill": -10.0, "step": -12.0,
 	"drop": -2.0, "crash": 0.0, "pour": 0.0, "road": -5.5,
+	"idle": -12.0, "flat": -6.0, "jet": -4.0, "rev": -8.0, "slow": -8.0, "gear": -8.0, "screech": -8.0,
+	"cheer": -10.0,
 }
 
 ## The bus with the echo of a big room, and what is heard through it.
 const ROOM := &"Workshop"
 const IN_ROOM: Array[String] = ["hammer", "tinker", "drill", "step"]
+## The bus that makes a voice sound more like an engine and less like its owner.
+const ENGINES := &"Engines"
 
 static var _streams: Dictionary[String, AudioStreamRandomizer] = {}
 

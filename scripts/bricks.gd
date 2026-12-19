@@ -38,7 +38,7 @@ func _init(its_structure: Structure) -> void:
 ## Adds a part's solid shape to a body, and returns the part once for each shape.
 static func add_shapes(body: RigidBody3D, part: CarData.Part, origin: Vector3) -> Array[CarData.Part]:
 	var result: Array[CarData.Part] = []
-	for solid in Build.solids(part):
+	for solid in Build.solids(part, false):
 		var box := LdrLoader.TO_GODOT * solid
 		var collision := CollisionShape3D.new()
 		collision.position = box.get_center() - origin

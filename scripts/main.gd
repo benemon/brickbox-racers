@@ -14,10 +14,12 @@ const BEHIND_PLAYERS := 7.0
 const RIVALS_KEYS := "Left player: W, S, A, D\nRight player: arrow keys\nOr a controller each"
 ## The most a rival changes its share of what its car can do, to stay near the player.
 const RUBBER_BAND := 0.2
-## The speed that a test drive times the car to, in km/h.
-const SPRINT := 50.0
-## Slower than this counts as standing still, in km/h.
-const STANDING := 1.0
+## Speeds are shown in miles an hour: this many to a metre a second.
+const MPH := 2.237
+## The speed that a test drive times the car to, in mph.
+const SPRINT := 30.0
+## Slower than this counts as standing still, in mph.
+const STANDING := 0.6
 ## How long to watch a player cross the line before the podium, or their wreck before
 ## the other cars.
 const SECONDS_TO_PODIUM := 3.0
@@ -27,9 +29,17 @@ const PARKING := 4.0
 const SECONDS_TO_PARK := 0.5
 ## The way out of the garage, kept clear of figures.
 const WAY_OUT := AABB(Vector3(-1.5, 0, -3), Vector3(3, 2, 19))
+## How much quieter than at a grandstand the crowd is under the podium's tune, in decibels.
+const UNDER_TUNE := -6.0
+## How many cars start a derby, and how far in from the foot of the banking, in metres.
+const DERBY_CARS := 8
+const DERBY_INSIDE := 3.0
 
 static var mode := Mode.RACE
 static var race_laps := 3
+## Whether the race is a derby: in the arena, the last car driving wins, and nothing is
+## rebuilt or put back.
+static var derby := false
 ## The car of each player in Rivals, and the saved game their driver is from. With no
 ## game, the car comes as it is.
 static var rivals_cars: Array[String] = ["res://cars/Rally car.ldr", "res://cars/Touring car.ldr"]
@@ -48,7 +58,7 @@ var _results: Results
 var _podium: Podium
 var _best_laps := ConfigFile.new()
 var _demolition := Demolition.new()
-## The best of this test drive: km/h, and seconds from standing to SPRINT.
+## The best of this test drive: mph, and seconds from standing to SPRINT.
 var _top_speed := 0.0
 var _best_sprint := 0.0
 ## Seconds since the car last stood still, or INF once it has reached SPRINT.
@@ -59,7 +69,7 @@ var _menu: PauseMenu
 var _halves: CanvasLayer
 
 func _enter_tree() -> void:
-	Track.use(Track.TEST if mode == Mode.TEST_DRIVE else Track.chosen)
+	Track.use(Track.TEST if mode == Mode.TEST_DRIVE else Track.ARENA if derby else Track.chosen)
 
 
 func _ready() -> void:
@@ -75,7 +85,7 @@ func _ready() -> void:
 	if mode == Mode.RIVALS:
 		_add_halves()
 	else:
-		var start := Transform3D.IDENTITY if mode == Mode.TEST_DRIVE else Track.at(-START)
+		var start := Transform3D.IDENTITY if mode == Mode.TEST_DRIVE else _start(0, 0.0)
 		_add_player(self, Garage.kept(), start, Color.RED)
 		_best_laps.load(SavedGame.folder + SavedGame.BEST_LAPS)
 		players[0].laps.best = _best_laps.get_value(Track.name, players[0].car.data.name, 0.0)
@@ -95,18 +105,29 @@ func _add_halves() -> void:
 	for i in SIDES.size():
 		var half := HalfScreen.new()
 		row.add_child(half)
-		_add_player(half.view, _rivals_car(i), Track.at(-START, SIDES[i][1]), SIDES[i][2])
+		_add_player(half.view, _rivals_car(i), _start(i, SIDES[i][1]), SIDES[i][2])
 		players[i].car.keys = SIDES[i][0]
+		players[i].car.engine.use("ab"[i])
 
 
 func _rivals_car(side: int) -> CarData:
-	var car := LdrLoader.load_car(rivals_cars[side])
+	var path := rivals_cars[side]
+	var car := Garage.kept(path.get_base_dir() + "/") if path.get_file() == Garage.LIFT else LdrLoader.load_car(path)
 	if rivals_games[side].is_empty():
 		return car
 	var driver := DriverDesign.GUESTS[side]
 	LDrawLibrary.guests[driver] = rivals_games[side] + DriverDesign.player
 	LDrawLibrary.forget(driver)
-	return LdrLoader.make_car(car.name, Garage.with_driver(car.parts, driver))
+	return LdrLoader.make_car(car.name, Garage.seated(car.parts, driver))
+
+
+## Where a player starts: behind the line in their lane, or in a derby one of the places
+## round the foot of the banking, facing the middle.
+func _start(place: int, lane: float) -> Transform3D:
+	if not derby:
+		return Track.at(-START, lane)
+	var out := Vector3.RIGHT.rotated(Vector3.UP, TAU * place / DERBY_CARS)
+	return Transform3D(Basis.looking_at(-out, Vector3.UP, true), out * (Track.BOWL_FLAT - DERBY_INSIDE))
 
 
 ## "screen" is what their view is drawn in.
@@ -144,13 +165,13 @@ func way_back() -> Array:
 
 func _process(_delta: float) -> void:
 	if mode == Mode.TEST_DRIVE:
-		players[0].show_figures("Top speed: %s\n0 to %d km/h: %s" % ["%d km/h" % _top_speed if _top_speed >= STANDING else "-",
+		players[0].show_figures("Top speed: %s\n0 to %d mph: %s" % ["%d mph" % _top_speed if _top_speed >= STANDING else "-",
 				SPRINT, "%.1f s" % _best_sprint if _best_sprint > 0.0 else "-"])
 
 
 func _physics_process(delta: float) -> void:
 	for player in players:
-		if player.car.driven_by == Racer.Hands.PLAYER:
+		if player.car.driven_by == Racer.Hands.PLAYER and not derby:
 			player.return_to_track(delta)
 			if mode == Mode.TEST_DRIVE:
 				_measure(player.car, delta)
@@ -195,7 +216,7 @@ func _park(player: Player, delta: float) -> void:
 
 
 func _measure(car: Car, delta: float) -> void:
-	var speed := car.forward_speed() * 3.6
+	var speed := car.forward_speed() * MPH
 	_top_speed = maxf(_top_speed, speed)
 	if absf(speed) < STANDING:
 		_sprint = 0.0
@@ -215,20 +236,21 @@ func _run_race() -> void:
 	if not players.all(func(player: Player) -> bool: return _is_done(player)):
 		for player in players:
 			if _is_done(player):
-				player.say("Wrecked" if race.outs.has(player.car) else "Finished", 0.1)
+				player.say("Out" if derby else "Wrecked" if race.outs.has(player.car) else "Finished", 0.1)
 		return
 	var car := players[0].car
+	var leader := race.order()[0]
 	if _results == null:
-		if mode == Mode.RACE and race.times.has(car) and race.order()[0] == car:
+		if mode == Mode.RACE and race.times.has(car) and leader == car:
 			SavedGame.add_win(Track.name)
-		_show_results("Wrecked" if mode == Mode.RACE and race.outs.has(car) else "")
+		_show_results(("Out" if derby else "Wrecked") if mode == Mode.RACE and race.outs.has(car) else "")
 	var last: float = players.map(func(player: Player) -> float:
 		return race.times.get(player.car, race.outs.get(player.car))).max()
 	if race.clock < last + SECONDS_TO_PODIUM:
 		return
 	for player in players:
-		if race.outs.has(player.car) and not race.outs.has(race.order()[0]):
-			player.camera.target = race.order()[0]
+		if race.outs.has(player.car) and not race.outs.has(leader):
+			player.camera.target = leader
 	if _podium == null and race.is_podium_full():
 		_show_podium()
 
@@ -249,14 +271,12 @@ func _show_results(title: String) -> void:
 
 func _show_podium() -> void:
 	_results.hide_podium_button()
-	if not race.is_podium_full():
-		# The order on the steps is the result, so nobody may change it now.
-		race.set_physics_process(false)
 	if not LDrawLibrary.is_installed():
 		return
 	var drivers := PackedStringArray()
 	for racer in race.order():
-		if not race.outs.has(racer):
+		# In a derby the steps go to the last three driving.
+		if derby or not race.outs.has(racer):
 			drivers.append(racer.driver_id())
 	if drivers.is_empty():
 		return
@@ -269,10 +289,26 @@ func _show_podium() -> void:
 	for player in players:
 		player.get_node("HUD").visible = false
 	get_viewport().disable_3d = true
+	AudioServer.set_bus_mute(AudioServer.get_bus_index(Sounds.ENGINES), true)
+	var crowd := AudioStreamPlayer.new()
+	crowd.name = "cheer"
+	crowd.stream = Sounds.stream("cheer")
+	crowd.volume_db = Sounds.VOLUMES["cheer"] + UNDER_TUNE
+	add_child(crowd)
+	crowd.play()
+	if Settings.has_music:
+		var tune := AudioStreamPlayer.new()
+		tune.name = "PodiumMusic"
+		tune.stream = load(Music.PODIUM)
+		tune.volume_db = Music.VOLUME
+		tune.process_mode = Node.PROCESS_MODE_ALWAYS
+		add_child(tune)
+		tune.play()
 
 
 func _exit_tree() -> void:
 	get_viewport().disable_3d = false
+	AudioServer.set_bus_mute(AudioServer.get_bus_index(Sounds.ENGINES), false)
 
 
 static func time_text(seconds: float) -> String:
@@ -283,6 +319,7 @@ func _start_race() -> void:
 	race.laps = race_laps
 	race.players = players.size()
 	race.is_mean = players[0].car.keeps_damage
+	race.is_derby = derby
 	for player in players:
 		race.racers.append(player.car)
 	var roster := computer_cars.duplicate()
@@ -290,23 +327,40 @@ func _start_race() -> void:
 		for folder: String in [Garage.STOCK_FOLDER] + ([Garage.cars_folder()] if mode == Mode.RACE else []):
 			for file in DirAccess.get_files_at(folder):
 				roster.append(folder + file)
-	for i in Racer.count if mode == Mode.RACE else rivals_computers:
-		# Each drives one of the cars, and keeps their own driver.
-		var own := LdrLoader.load_car(Racer.FOLDER + DirAccess.get_files_at(Racer.FOLDER)[i])
-		var driver: String = own.parts.filter(
-				func(part: CarData.Part) -> bool: return part.spec.role == "driver")[0].id
+		# Anything can be saved; a rival needs somewhere to sit and something to push the car.
+		roster = roster.filter(func(path: String) -> bool:
+			var car := LdrLoader.load_car(path)
+			return (car.engine_power > 0.0 or car.thrust > 0.0) and car.parts.any(
+					func(part: CarData.Part) -> bool: return part.spec.role in ["driver", "seat"]))
+	var drivers: Array[String] = []
+	for file in DirAccess.get_files_at(Racer.FOLDER):
+		drivers.append(LdrLoader.load_car(Racer.FOLDER + file).parts.filter(
+				func(part: CarData.Part) -> bool: return part.spec.role == "driver")[0].id)
+	if derby:
+		# A derby has more rivals than there are, so the other ready-made drivers join in.
+		for file in DirAccess.get_files_at(LDrawLibrary.DRIVERS):
+			if file.ends_with(".ldr") and file not in drivers:
+				drivers.append(file)
+	var is_mean: bool = rivals_mean if mode == Mode.RIVALS else SavedGame.is_mean
+	var computers: int = rivals_computers if mode == Mode.RIVALS else Racer.count
+	for i in DERBY_CARS - players.size() if derby else computers:
 		var car := LdrLoader.load_car(roster.pick_random())
-		var racer := Racer.new(LdrLoader.make_car(car.name, Garage.with_driver(car.parts, driver)))
-		racer.lane = Racer.GRID[i][0]
-		racer.along = -Racer.GRID[i][1] - (BEHIND_PLAYERS if mode == Mode.RIVALS else 0.0)
-		racer.pace = Racer.GRID[i][2]
-		if mode == Mode.RACE:
+		var racer := Racer.new(LdrLoader.make_car(car.name, Garage.seated(car.parts, drivers[i])))
+		var grid: Array = Racer.GRID[i % Racer.GRID.size()]
+		racer.engine.use("b")
+		racer.lane = grid[0]
+		racer.along = -grid[1] - (BEHIND_PLAYERS if mode == Mode.RIVALS else 0.0)
+		racer.pace = grid[2]
+		if derby:
+			racer.grudge = 0.6 if is_mean else 1.0
+		elif mode == Mode.RACE:
 			racer.chases = players[0].car
-			racer.give = RUBBER_BAND * (0.5 if SavedGame.is_mean else 1.0)
-		_add_car(racer, Track.at(racer.along, racer.lane))
+			racer.give = RUBBER_BAND * (0.5 if is_mean else 1.0)
+		_add_car(racer, _start(players.size() + i, 0.0) if derby else Track.at(racer.along, racer.lane))
 		race.racers.append(racer)
 		for player in players:
-			player.map.cars[racer as Car] = Racer.GRID[i][3]
+			player.map.cars[racer as Car] = grid[3] if i < Racer.GRID.size() \
+					else Color.from_hsv(float(i) / DERBY_CARS, 0.5, 1.0)
 	# Each map lists its own player first, so that their dot is drawn on top.
 	for player in players:
 		for other in players:
@@ -317,7 +371,7 @@ func _start_race() -> void:
 
 
 func _add_car(racer: Racer, spot: Transform3D) -> void:
-	racer.keeps_damage = rivals_mean if mode == Mode.RIVALS else SavedGame.is_mean and mode != Mode.TEST_DRIVE
+	racer.keeps_damage = derby or (rivals_mean if mode == Mode.RIVALS else SavedGame.is_mean and mode != Mode.TEST_DRIVE)
 	add_child(racer)
 	racer.place(spot.origin, spot.basis.z)
 	if LDrawLibrary.is_installed():

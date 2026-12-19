@@ -9,8 +9,11 @@ const WATCHING := 45.0
 const CHEERING := 22.0
 const SECONDS_PER_MOVE := 2.5
 const ARMS_UP := -2.0
+const SECONDS_PER_LOOK := 0.5
 
 var _time := randf() * 1000.0
+var _watched: Node3D
+var _looks_in := randf() * SECONDS_PER_LOOK
 
 
 func _init(part: CarData.Part) -> void:
@@ -22,8 +25,13 @@ func _process(delta: float) -> void:
 	# The figure keeps still while what it sits on is thrown about.
 	if not (get_parent() as RigidBody3D).sleeping:
 		return
-	var watched := nearest_watched()
-	if watched == null:
+	# A full stadium is too many to each look for the nearest car every frame.
+	_looks_in -= delta
+	if _looks_in <= 0.0:
+		_looks_in = SECONDS_PER_LOOK
+		_watched = nearest_watched()
+	var watched := _watched
+	if not is_instance_valid(watched):
 		return
 	var to := to_local(watched.global_position)
 	if to.length() > WATCHING:

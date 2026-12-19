@@ -18,10 +18,6 @@ var name := ""
 var _lines: PackedStringArray = []
 
 
-static func player_exists() -> bool:
-	return not SavedGame.folder.is_empty() and FileAccess.file_exists(SavedGame.folder + player)
-
-
 static func read(id: String) -> DriverDesign:
 	return parse(LDrawLibrary.text(id))
 

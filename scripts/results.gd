@@ -9,6 +9,7 @@ const FONT_SIZE := 26
 var _race: Race
 var _rows: GridContainer
 var _podium: Button
+var _podium_is_shown := false
 ## With one, their row is gold. With more, the winner's is.
 var _players: int
 
@@ -40,7 +41,7 @@ func _init(title: String, race: Race, players: int, way_back: Array) -> void:
 		_add_rows(column)
 		_podium = BrickButton.new("Podium", "14", podium.emit)
 		column.add_child(_podium)
-	var again := BrickButton.new("Race again" if race else "Restart", "1", func() -> void:
+	var again := BrickButton.new("Restart" if race == null else "Go again" if race.is_derby else "Race again", "1", func() -> void:
 		get_tree().reload_current_scene())
 	column.add_child(again)
 	again.ready.connect(again.grab_focus)
@@ -64,10 +65,12 @@ func _add_rows(column: VBoxContainer) -> void:
 func _process(_delta: float) -> void:
 	if _race == null:
 		return
+	# The steps are for those who are home, so not before they are.
+	_podium.disabled = _podium_is_shown or not _race.is_podium_full()
 	var order := _race.order()
 	for i in order.size():
 		var racer := order[i]
-		var time := "out" if _race.outs.has(racer) else "still racing"
+		var time := "out" if _race.outs.has(racer) else "still driving" if _race.is_derby else "still racing"
 		if _race.times.has(racer):
 			time = Main.time_text(_race.times[racer])
 		var row := [str(i + 1), racer.driver_name(), racer.data.name, time]
@@ -77,6 +80,6 @@ func _process(_delta: float) -> void:
 			cell.modulate = Color.GOLD if racer == (_race.racers[0] if _players == 1 else order[0]) else Color.WHITE
 
 
-## The button has done its job.
+## The podium is on show, so its button stays off.
 func hide_podium_button() -> void:
-	_podium.disabled = true
+	_podium_is_shown = true

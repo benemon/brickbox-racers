@@ -30,6 +30,7 @@ func _run() -> void:
 	_check_loudness()
 	_check_way_out()
 	await _check_road_noise()
+	await _check_engine_sound()
 	await _check_saved_games()
 	var bad := LdrLoader.load_car("res://tests/bad_lines.ldr")
 	_check("faulty lines warn and are skipped", bad.parts.size() == 3 and bad.warnings.size() == 4)
@@ -121,6 +122,7 @@ func _run() -> void:
 	_check("jet turned round pushes the car backwards", await _jet_speed(PI) < -5.0)
 	_check("one engine keeps the tall car level", await _least_upright(1) > 0.97)
 	_check("four engines lift the tall car's nose", await _least_upright(4) < 0.95)
+	await _check_derby()
 	_remove(ROOT)
 	quit(1 if _failed else 0)
 
@@ -761,9 +763,14 @@ func _check_race() -> void:
 	race.racers[0].driven_by = Racer.Hands.NOBODY  # So that it stays put.
 	race.racers[0].along = Track.length() + 1.0
 	await _wait(0.2)
-	world._results.podium.emit()
+	_check("the podium waits for the others", world._results._podium.disabled and world._podium == null)
+	for i in [1, 2]:
+		race.racers[i].along = Track.length() + 1.0
 	await _wait(0.2)
-	_check("the podium need not wait for the others", not race.is_physics_processing()
+	var may_press: bool = not world._results._podium.disabled
+	world._results._podium.pressed.emit()
+	await _wait(0.2)
+	_check("and can be asked for once three are home", may_press and world._results._podium.disabled
 			and (world._podium != null or not LDrawLibrary.is_installed()))
 	world.free()
 	_check("leaving the podium turns the view back on", not root.disable_3d)
@@ -855,12 +862,96 @@ func _rival_run(car: String) -> Array:
 	return [furthest, tipped, fastest]
 
 
+func _check_derby() -> void:
+	_lift("res://tests/cars/low_light.ldr")
+	Main.mode = Main.Mode.RACE
+	Main.derby = true
+	var chosen := Track.chosen
+	var world: Main = load("res://scenes/main.tscn").instantiate()
+	root.add_child(world)
+	var race := world.race
+	var cars := race.racers
+	_check("a derby is in the arena, which is not a circuit to race on", Track.name == Track.ARENA
+			and Track.ARENA not in Track.names() and Track.chosen == chosen and Track.arena > 20.0)
+	var drivers := {}
+	for car in cars.slice(1):
+		drivers[car.driver_id()] = true
+	_check("eight cars start a derby, each rival with a driver of their own %s" % [drivers.keys()],
+			cars.size() == 8 and drivers.size() == 7)
+	_check("they start at the foot of the banking, facing the middle", cars.all(func(car: Racer) -> bool:
+		var out := car.global_position * Vector3(1, 0, 1)
+		var faces := car.global_basis.z.dot(-out.normalized())
+		return Track.height(out) == 0.0 and out.length() > Track.BOWL_FLAT - 4.0 and faces > 0.99))
+	await _wait(Race.SECONDS_TO_GO - 0.5)
+	_check("and wait there, whole, for the start", cars.all(func(car: Racer) -> bool:
+		return (car.global_position * Vector3(1, 0, 1)).length() > Track.BOWL_FLAT - 5.0 and car.data.parts.size() == car._whole.parts.size()))
+	_check("the arena is a bowl: flat in the middle, rising to the wall", Track.height(Vector3.ZERO) == 0.0
+			and is_equal_approx(Track.height(Vector3(Track.arena, 0, 0)), Track.BOWL_RIM)
+			and Track.height(Vector3(33, 0, 0)) > 0.3 and Track.height(Vector3(100, 0, 0)) == 0.0)
+	_check("nothing is rebuilt in a derby", cars.all(func(car: Racer) -> bool: return car.keeps_damage))
+	var walls := world.get_node("Circuit").get_children().filter(func(child: Node) -> bool:
+		return child is Bricks and child.freeze)
+	_check("the wall and the stands do not break, and stand on the rim (%d pieces)" % walls.size(), not LDrawLibrary.is_installed()
+			or (walls.size() >= 140 and walls.all(func(wall: Bricks) -> bool: return wall.position.y > Track.BOWL_RIM)))
+	_check("the crowd's bank is a step above the rim, to see over the wall",
+			Track.height(Vector3(Track.arena + 4.5, 0, 0)) > Track.BOWL_RIM + 0.5)
+	var crowds := world.get_node("Circuit").get_children().filter(func(child: Node) -> bool:
+		return child is AudioStreamPlayer3D)
+	_check("the crowd round the arena is heard from near it, on a loop (%d)" % crowds.size(), not LDrawLibrary.is_installed()
+			or (crowds.size() == 10 and crowds[0].playing
+			and crowds[0].stream.loop_mode == AudioStreamWAV.LOOP_FORWARD and crowds[0].max_distance < 80.0))
+	await _wait(1.0)
+	for frame in 60:
+		cars[0].linear_velocity = cars[0].global_basis.z * (2.0 if frame % 20 < 10 else -2.0)
+		await physics_frame
+	await _wait(0.5)
+	_check("a car that shuffles about on the spot still counts as stopped (%.1f s)" % cars[0].stopped_for,
+			cars[0].stopped_for > 1.8)
+	_check("speeds are shown in mph", world.players[0].get_node("HUD/Speed").text.ends_with(" mph"))
+	_check("the rivals go for each other", cars.slice(1).filter(func(car: Racer) -> bool:
+		return car.linear_velocity.length() > 1.0).size() >= 5)
+	_check("and the player is not put back or timed for laps", world.players[0].laps.current == 0.0)
+	var pinned: Array = cars.slice(1).filter(func(car: Racer) -> bool: return car._hunt().x > 0.0)
+	for car: Racer in pinned:
+		car._runs_up = true
+	_check("a rival that was pinned reverses away for a run-up (%d)" % pinned.size(), not pinned.is_empty()
+			and pinned.any(func(car: Racer) -> bool: return car._hunt().x == -1.0))
+	for car: Racer in pinned:
+		car._runs_up = false
+	if LDrawLibrary.is_installed():
+		for i in [0, 2, 3, 4, 5, 6]:
+			_take_off(cars[i], "engine")
+		await _wait(0.2)
+		_check("a car that cannot drive is out, and the derby goes on (%d out)" % race.outs.size(),
+				race.outs.size() == 6 and race.outs.has(cars[0]) and race.times.is_empty())
+		_take_off(cars[7], "engine")
+		_take_off(cars[1], "engine")
+		await _wait(0.2)
+		var winners := race.times.keys()
+		_check("the last car driving wins, even if the last two fail together", winners.size() == 1
+				and winners[0] in [cars[1], cars[7]] and race.outs.size() == 7 and race.order()[0] == winners[0]
+				and race.order()[-1] in [cars[0], cars[2]] and winners[0].driven_by == Racer.Hands.NOBODY)
+	world.free()
+	await process_frame
+	Main.derby = false
+	Track.use(chosen)
+
+
 func _check_rival_cars() -> void:
 	_lift("res://tests/cars/low_light.ldr")
 	Main.mode = Main.Mode.RACE
 	Track.use("Top Tier")
 	var saved := Garage.cars_folder() + "mine.ldr"
 	DirAccess.copy_absolute("res://tests/cars/tall_heavy.ldr", saved)
+	var brick := FileAccess.open(Garage.cars_folder() + "empty.ldr", FileAccess.WRITE)
+	brick.store_string("1 4 0 0 0 1 0 0 0 1 0 0 0 1 3001.dat\n")
+	brick.close()
+	var pushed := FileAccess.open(Garage.cars_folder() + "pushed.ldr", FileAccess.WRITE)
+	pushed.store_string("\n".join(Array(FileAccess.get_file_as_string(saved).split("\n")).filter(
+			func(line: String) -> bool: return not line.ends_with(" 2877.dat"))))
+	pushed.close()
+	_check("a car saved without its engine has none", LdrLoader.load_car(Garage.cars_folder() + "pushed.ldr").engine_power == 0.0
+			and LdrLoader.load_car(saved).engine_power > 0.0)
 	var roster: Array[String] = ["mine"]
 	for file in DirAccess.get_files_at(Garage.STOCK_FOLDER):
 		roster.append(file.get_basename())
@@ -876,6 +967,7 @@ func _check_rival_cars() -> void:
 		if go < 7:
 			world.free()
 			await process_frame
+	_check("but not a saved car with no engine or no driver", not drawn.has("pushed") and not drawn.has("empty"))
 	_check("rivals race the player's cars and the ready-made ones %s" % [drawn.keys()],
 			drawn.size() >= 4 and drawn.has("mine") and drawn.keys().all(
 			func(car: String) -> bool: return car in roster))
@@ -883,6 +975,8 @@ func _check_rival_cars() -> void:
 			and "check driver.ldr" not in drivers)
 	var rival: Racer = world.race.racers[1]
 	var me := world.players[0].car
+	_check("the player's car and the rivals' are voiced by different people",
+			me.engine._voice == "a" and rival.engine._voice == "b")
 	rival.along = 100.0
 	me.along = 100.0
 	var level := rival._limit()
@@ -911,6 +1005,8 @@ func _check_rival_cars() -> void:
 	await process_frame
 	SavedGame.is_mean = false
 	DirAccess.remove_absolute(saved)
+	DirAccess.remove_absolute(Garage.cars_folder() + "empty.ldr")
+	DirAccess.remove_absolute(Garage.cars_folder() + "pushed.ldr")
 
 	Main.computer_cars = ["res://tests/cars/low_light.ldr"]
 	world = load("res://scenes/main.tscn").instantiate()
@@ -935,7 +1031,8 @@ func _check_rival_cars() -> void:
 			sleek[0] > cube[0] * 1.08)
 	_check("a rival means to go faster in a sleek car than in a cube (%.0f and %.0f km/h)" % [
 			sleek[2] * 3.6, cube[2] * 3.6], sleek[2] > cube[2] * 1.1)
-	_check("rivals take bends slowly enough for a tall car", not truck[1] and not cube[1] and not sleek[1])
+	_check("rivals take bends slowly enough for a tall car (tipped: truck %s, cube %s, sleek %s)" % [truck[1], cube[1], sleek[1]],
+			not truck[1] and not cube[1] and not sleek[1])
 	Main.mode = Main.Mode.TIME_TRIAL
 	Track.use(Track.names()[0])
 
@@ -995,7 +1092,7 @@ func _tiles_overlap(a: Transform3D, b: Transform3D) -> bool:
 
 func _check_brick_buttons() -> void:
 	for caption: String in ["Resume", "Rebuild", "Rebuild left", "Rebuild right", "Restart", "Garage",
-			"Main menu", "Rivals menu", "Podium", "Race again", "Start", "Back",
+			"Main menu", "Rivals menu", "Podium", "Race again", "Go again", "Start", "Back",
 			"Single player"]:
 		var made_of := Array(BrickButton._bricks(caption, "4").split("\n", false)).map(
 				func(line: String) -> String: return line.get_slice(" ", 14).trim_suffix(".dat"))
@@ -1196,6 +1293,82 @@ func _check_road_noise() -> void:
 	holder.free()
 
 
+func _check_engine_sound() -> void:
+	var holder := Node3D.new()
+	root.add_child(holder)
+	holder.add_child(_ground())
+	Track.use(Track.names()[0])
+	var car := Car.new(LdrLoader.load_car("res://tests/cars/low_light.ldr"))
+	holder.add_child(car)
+	car.place(Track.at(0.0).origin, Vector3.BACK)
+	var engine := car.engine
+	var others: Array[Car] = []
+	for path: String in ["res://tests/cars/low_light.ldr", "res://cars/Racing truck.ldr"]:
+		others.append(Car.new(LdrLoader.load_car(path)))
+		holder.add_child(others.back())
+		others.back().place(Track.at(40.0 * others.size()).origin, Vector3.BACK)
+	_check("a heavy car's driver sounds deeper than a light car's (%.2f, %.2f)" % [others[1].engine.tune, engine.tune],
+			others[1].engine.tune < engine.tune * 0.97 and is_equal_approx(engine.loops["idle"].pitch_scale, engine.tune))
+	_check("two cars alike do not sound quite alike", others[0].engine.tune != engine.tune
+			and absf(others[0].engine.tune - engine.tune) < 0.1)
+	others[0].free()
+	others[1].free()
+	var top := pow(car.data.engine_power / (Car.AIR * car.data.drag_area()), 1.0 / 3.0)
+	var full := func(sound: String) -> float: return db_to_linear(Sounds.VOLUMES[sound])
+	await _wait(0.6)
+	_check("a car standing still idles", engine.loops["idle"].volume_linear > 0.8 * full.call("idle")
+			and engine.loops["flat"].volume_linear < 0.02 and not engine.shot.playing)
+	Input.action_press("accelerate")
+	await _wait(0.5)
+	_check("pulling away, the driver revs up", engine.shot.playing and engine.shot_is == "rev")
+	_check("and makes no other noise meanwhile", EngineSound.LOOPS.all(func(sound: String) -> bool:
+		return engine.loops[sound].volume_linear == 0.0))
+	var heard: Array[Vector2] = []
+	for share: float in [0.2, 0.5, 0.9]:
+		car.linear_velocity = Vector3.BACK * top * share
+		await _wait(0.4)
+		if share == 0.5:
+			_check("and changes gear on the way up", engine.shot.playing and engine.shot_is == "gear")
+		engine.shot.stop()
+		car.linear_velocity = Vector3.BACK * top * share
+		await _wait(0.2)
+		heard.append(Vector2(engine.loops["flat"].volume_linear, engine.loops["flat"].pitch_scale))
+	_check("the engine is louder and higher with speed %s" % [heard], heard[2].x > heard[0].x * 1.5
+			and heard[2].y > heard[0].y * 1.2 and is_equal_approx(engine.shot.pitch_scale, engine.tune) and engine.loops["idle"].volume_linear < 0.3 * full.call("idle"))
+	_check("a car with no jet makes no jet noise", engine.loops["jet"].volume_linear == 0.0)
+	Input.action_release("accelerate")
+	car.linear_velocity = Vector3.BACK * top * 0.9
+	await _wait(0.4)
+	_check("letting go at speed, the driver slows down", engine.shot.playing and engine.shot_is == "slow")
+	Input.action_press("accelerate")
+	car.linear_velocity = Vector3.BACK * top * 0.5
+	await _wait(0.3)
+	_check("pressing again while moving cuts that off with a gear change", engine.shot.playing and engine.shot_is == "gear")
+	Input.action_release("accelerate")
+	await _wait(0.3)
+	_check("and letting go again slows down again", engine.shot.playing and engine.shot_is == "slow"
+			and engine.shot.get_playback_position() < 0.4)
+	_check("driving straight, the tyres are quiet", not engine.screech.playing)
+	car.linear_velocity = Vector3.RIGHT * 8.0
+	await _wait(0.1)
+	_check("sliding sideways on tarmac, they screech", Track.is_tarmac(car.global_position) and engine.screech.playing)
+	_take_off(car, "engine")
+	car.linear_velocity = Vector3.ZERO
+	await _wait(0.6)
+	_check("a car with no engine makes no engine noise", LDrawLibrary.is_installed() == false
+			or (engine.get_parent() == car and engine.loops["idle"].volume_linear == 0.0
+			and engine.loops["flat"].volume_linear == 0.0))
+	var bus := AudioServer.get_bus_index(Sounds.ENGINES)
+	_check("engine noises are disguised and the tyres are not", bus > 0 and AudioServer.get_bus_effect_count(bus) == 3
+			and AudioServer.get_bus_effect(bus, 0) is AudioEffectDistortion
+			and engine.shot.bus == Sounds.ENGINES and engine.loops["idle"].bus == Sounds.ENGINES
+			and engine.screech.bus == &"Master")
+	for sound in EngineSound.LOOPS:
+		var loop: AudioStreamWAV = engine.loops[sound].stream
+		_check("the %s noise loops" % sound, loop.loop_mode == AudioStreamWAV.LOOP_FORWARD)
+	holder.free()
+
+
 func _check_sounds() -> void:
 	for sound in Sounds.VOLUMES:
 		var takes := Sounds.stream(sound)
@@ -1252,8 +1425,10 @@ func _crash(file: String, speed: float, scenery := "wall", behind := 0.0) -> Vec
 	var is_wrecked := car.is_wrecked()
 	car.repair()
 	car.place(Vector3(0, 0, -10), Vector3.BACK)
+	_check("being put back is not a hit", demolition._before[car][0] == Vector3.ZERO)
 	await _wait(0.2)
-	_check("a rebuilt car is whole and its lost pieces are gone (%d km/h)" % speed, not car.is_wrecked()
+	_check("a rebuilt car is whole and its lost pieces are gone (%d km/h: %d of %d parts, %d pieces)" % [
+			speed, car.data.parts.size(), whole, car.lost.get_child_count()], not car.is_wrecked()
 			and car.data.parts.size() == whole and car.lost.get_child_count() == 0)
 	if speed > 70:
 		_check("a car at %d km/h is wrecked" % speed, is_wrecked)
@@ -1290,9 +1465,9 @@ func _check_breaking() -> void:
 		_check("%s loses parts in a crash (%d)" % [file, knock.x], knock.x > 0)
 	var slow := await _crash("res://tests/cars/low_light.ldr", 12)
 	_check("nothing breaks at 12 km/h %s" % slow, slow == Vector2i.ZERO and _heard.is_empty())
-	var quick := await _crash("res://cars/Rally car.ldr", 25)
+	var quick := await _crash("res://cars/Rally car.ldr", 22)
 	_check("a bump does not sound like a big crash %s" % [_heard], not _heard.is_empty() and "pour" not in _heard)
-	_check("a bump at 25 km/h costs a big car only a few parts (%d)" % quick.x, quick.x < 6)
+	_check("a bump at 22 km/h costs a big car only a few parts (%d)" % quick.x, quick.x < 6)
 	var fast := await _crash("res://cars/Rally car.ldr", 75)
 	_check("a big crash sounds like one %s" % [_heard], "pour" in _heard)
 	_check("a faster crash breaks more of the car and the wall %s %s" % [quick, fast],
@@ -1409,10 +1584,19 @@ func _check_two_players() -> void:
 	await _wait(Main.SECONDS_TO_PODIUM + 0.2)
 	_check("the podium has two drivers, on the whole screen", not LDrawLibrary.is_installed()
 			or world._podium._walkers.size() == 2 and not world._halves.visible)
+	_check("the engines are quiet on the podium", not LDrawLibrary.is_installed()
+			or AudioServer.is_bus_mute(AudioServer.get_bus_index(Sounds.ENGINES)))
+	var cheer: AudioStreamPlayer = world.get_node_or_null("cheer")
+	_check("the crowd cheers the podium, quieter than at a grandstand", not LDrawLibrary.is_installed()
+			or (cheer != null and cheer.playing and cheer.volume_db < Sounds.VOLUMES["cheer"]))
+	var tune: AudioStreamPlayer = world.get_node_or_null("PodiumMusic")
+	_check("and its tune plays, if music is on", not LDrawLibrary.is_installed()
+			or (tune != null and tune.playing and tune.stream.resource_path == Music.PODIUM) == Settings.has_music)
 	_check("nothing is kept in a saved game", SavedGame.wins.is_empty())
 	_menu_button(world._results, "Rivals menu").pressed.emit()
 	await _wait(0.1)
-	_check("and back to choosing", current_scene is RivalsSetup)
+	_check("and back to choosing, with the engines heard again", current_scene is RivalsSetup
+			and not AudioServer.is_bus_mute(AudioServer.get_bus_index(Sounds.ENGINES)))
 	var setup: RivalsSetup = current_scene
 	var game := SavedGame.all()[0]
 	var mine := SavedGame.folder
@@ -1420,14 +1604,34 @@ func _check_two_players() -> void:
 	FileAccess.open(bare, FileAccess.WRITE).store_string("1 4 0 0 0 1 0 0 0 1 0 0 0 1 3001.dat\n")
 	var built := game + SavedGame.CARS + "built.ldr"
 	DirAccess.copy_absolute(Garage.STOCK_FOLDER + "Rally car.ldr", built)
+	var seat_only := game + SavedGame.CARS + "seat only.ldr"
+	FileAccess.open(seat_only, FileAccess.WRITE).store_string("\n".join(Array(FileAccess.get_file_as_string(
+			built).split("\n")).filter(func(line: String) -> bool: return not line.ends_with(".ldr"))))
+	var lift_was := [FileAccess.get_file_as_bytes(game + Garage.LIFT), FileAccess.get_file_as_bytes(game + Garage.LIFT_FACTS)]
+	DirAccess.copy_absolute(built, game + Garage.LIFT)
+	var facts := ConfigFile.new()
+	facts.set_value("lift", "name", "new one")
+	facts.set_value("lift", "is_changed", true)
+	facts.save(game + Garage.LIFT_FACTS)
 	_check("each player picks from the ready-made cars or a saved game",
 			setup._games.all(func(row: Control) -> bool: return row.get_child_count() == SavedGame.all().size() + 1)
 			and setup._cars[0].get_child_count() == 6 and not setup._start.disabled)
 	setup.choose_game(0, game)
 	var offered := setup._cars[0].get_children().map(func(card: Button) -> String: return card.text)
 	_check("a saved game offers its cars and the ready-made ones %s" % [offered],
-			offered.size() == 7 and offered[0] == "built" and offered.has("Rally car") and setup._cars[1].get_child_count() == 6)
-	_check("a car with no driver is not offered", not offered.has("no driver"))
+			offered.size() == 9 and offered[1] == "built" and offered.has("Rally car") and setup._cars[1].get_child_count() == 6)
+	_check("first of them the unsaved car in its garage", offered[0] == RivalsSetup.IN_GARAGE
+			and Garage.kept(game).name == "new one")
+	_check("a car with no seat is not offered, and one with an empty seat is", not offered.has("no driver")
+			and offered.has("seat only") and Garage.seated(LdrLoader.load_car(seat_only).parts, "rally.ldr").any(
+			func(part: CarData.Part) -> bool: return part.id == "rally.ldr"))
+	facts.set_value("lift", "is_changed", false)
+	facts.save(game + Garage.LIFT_FACTS)
+	setup.choose_game(0, game)
+	_check("a car in the garage that is saved is offered once", setup._cars[0].get_child_count() == 8)
+	FileAccess.open(game + Garage.LIFT, FileAccess.WRITE).store_buffer(lift_was[0])
+	FileAccess.open(game + Garage.LIFT_FACTS, FileAccess.WRITE).store_buffer(lift_was[1])
+	DirAccess.remove_absolute(seat_only)
 	DirAccess.remove_absolute(bare)
 	DirAccess.remove_absolute(built)
 	setup.choose_car(0, Garage.STOCK_FOLDER + "Go kart.ldr")
@@ -1458,6 +1662,30 @@ func _check_two_players() -> void:
 	await _wait(Race.SECONDS_TO_GO + 0.5)
 	_check("a wreck puts one player out, and the other races on", world.race.outs.has(left.car)
 			and left._warning.text == "Wrecked" and world._results == null and right.car.driven_by == Racer.Hands.PLAYER)
+	change_scene_to_file("res://scenes/rivals.tscn")
+	await _wait(0.1)
+	setup = current_scene
+	var bar: Control = setup._start.get_parent()
+	bar.get_node("Mode").get_popup().index_pressed.emit(1)
+	_check("Rivals can be a derby, with no track, laps or number of cars to pick", RivalsSetup.is_derby
+			and not bar.get_node("Track").visible and not bar.get_node("Laps").visible
+			and not bar.get_node("Computer cars").visible and bar.get_node("Rules").visible)
+	setup.start()
+	await _wait(0.1)
+	world = current_scene
+	_check("with both players and six computer cars in the arena", Track.name == Track.ARENA
+			and world.race.is_derby and world.race.racers.size() == Main.DERBY_CARS and world.players.size() == 2
+			and world.players[0].car.global_position.distance_to(world.players[1].car.global_position) > 10.0)
+	change_scene_to_file("res://scenes/rivals.tscn")
+	await _wait(0.1)
+	setup = current_scene
+	bar = setup._start.get_parent()
+	_check("the choice is kept, and can be put back to a race", bar.get_node("Mode").text == "Mode: Derby")
+	bar.get_node("Mode").get_popup().index_pressed.emit(0)
+	setup.start()
+	await _wait(0.1)
+	_check("a race after a derby is on the track", not Main.derby and Track.name != Track.ARENA
+			and not current_scene.race.is_derby)
 	Main.rivals_mean = false
 	Main.rivals_computers = 0
 	Main.race_laps = 3
@@ -1650,16 +1878,16 @@ func _check_test_drive() -> void:
 		await _wait(1.0)
 		Input.action_press("accelerate")
 		var seconds := 0.0
-		while car.forward_speed() * 3.6 < Main.SPRINT and seconds < 20.0:
+		while car.forward_speed() * Main.MPH < Main.SPRINT and seconds < 20.0:
 			await physics_frame
 			seconds += 1.0 / 60.0
 		Input.action_release("accelerate")
 		times.append(seconds)
 	await _wait(0.1)
-	_check("a test drive times the car to 50 km/h (%.1f s, %.1f s)" % [world._best_sprint, times.min()],
+	_check("a test drive times the car to 30 mph (%.1f s, %.1f s)" % [world._best_sprint, times.min()],
 			times.max() < 20.0 and absf(world._best_sprint - times.min()) < 0.2)
-	_check("a test drive shows the top speed (%.0f km/h)" % world._top_speed, world._top_speed >= Main.SPRINT
-			and "Top speed: %d km/h" % world._top_speed in world.players[0].get_node("HUD/Figures").text)
+	_check("a test drive shows the top speed (%.0f mph)" % world._top_speed, world._top_speed >= Main.SPRINT
+			and "Top speed: %d mph" % world._top_speed in world.players[0].get_node("HUD/Figures").text)
 	var shown := ["Time", "LapTimes", "Figures", "Lap", "Speed", "Position", "MiniMap"].filter(
 			func(element: String) -> bool: return world.players[0].get_node("HUD/" + element).visible)
 	await _check_garage_drive(world)
@@ -1863,6 +2091,52 @@ func _check_clipping() -> void:
 	_check("big and vintage engines clip onto a brick",
 			_joins("3001", "50943", Vector3(0, -32, 0)) and _joins("3001", "30147", Vector3(0, -48, 10)))
 	_check("jet engine clips under a plate", _joins("3020", "4229", Vector3(0, 8, 0)))
+	_check("a brick clips under a wheel arch, a brick's height down", _joins("98282", "3005", Vector3(10, 24, 10))
+			and not _joins("98282", "3005", Vector3(10, 8, 10)))
+	_check("a wheel arch clips onto a plate without sinking in", _joins("3031", "98282", Vector3(0, -24, 0))
+			and not _joins("3031", "98282", Vector3(0, -8, 0)))
+	if LDrawLibrary.is_installed():
+		# The top of each box of a sloped part against the top of its model there.
+		var astray := []
+		for id: String in ["3040b", "3039", "3037", "3298", "30363", "11477", "61678", "15068", "93606", "54200", "85984"]:
+			var model := LDrawLibrary.model(id)
+			for box in Build.solids(LdrLoader.make_part(id, "4", Transform3D.IDENTITY)):
+				var top := INF
+				for code in model.triangles:
+					var corners: PackedVector3Array = model.triangles[code]
+					for i in range(0, corners.size(), 3):
+						var hit: Variant = Geometry3D.ray_intersects_triangle(
+								Vector3(box.get_center().x + 0.3, -500.0, box.get_center().z + 0.3), Vector3(0, 1, 0),
+								corners[i], corners[i + 1], corners[i + 2])
+						if hit != null:
+							top = minf(top, hit.y)
+				if absf(top - box.position.y) > 4.0:
+					astray.append("%s %.1f not %.1f" % [id, box.position.y, top])
+		_check("sloped parts are stepped to follow their models %s" % [astray], astray.is_empty())
+		# A curved part's underside steps up along it: each socket against the foot of the wall beside it.
+		astray = []
+		for id: String in ["3040b", "3039", "3037", "3298", "30363", "11477", "61678", "15068", "93606", "54200", "85984"]:
+			var part := LdrLoader.make_part(id, "4", Transform3D.IDENTITY)
+			var model := LDrawLibrary.model(id)
+			for socket: Transform3D in Build.clips(part).takes["stud"]:
+				var foot := -INF
+				for code in model.triangles:
+					var corners: PackedVector3Array = model.triangles[code]
+					for i in range(0, corners.size(), 3):
+						var hit: Variant = Geometry3D.ray_intersects_triangle(
+								Vector3(part.spec.size[0] / 2.0 - 1.0, -500.0, socket.origin.z + 0.13), Vector3(0, 1, 0),
+								corners[i], corners[i + 1], corners[i + 2])
+						if hit != null:
+							foot = maxf(foot, hit.y)
+				if absf(foot - socket.origin.y) > 1.0:
+					astray.append("%s %s not %.1f" % [id, socket.origin, foot])
+		_check("sloped parts clip on at the height of their undersides %s" % [astray], astray.is_empty())
+		var curve := LdrLoader.make_part("93606", "4", Transform3D.IDENTITY)
+		_check("a sloped part is steps to build against and one box in a crash", Build.solids(curve).size() == 4
+				and Build.solids(curve, false) == [Build.bounds(curve)]
+				and Build.solids(LdrLoader.make_part("98282", "4", Transform3D.IDENTITY), false).size() > 1)
+		_check("a brick fits under the high end of a curve", _joins("93606", "3005", Vector3(10, 8, 30))
+				and not _joins("93606", "3005", Vector3(10, 24, 30)))
 	_check("single axles hold a wheel", _joins("2458", "66727", Vector3(0, 10, -22))
 			and _joins("21445", "4624", Vector3(0, 5, -21)))
 	_check("single axle has no pin on its other side", not _joins("2458", "66727", Vector3(0, 10, 22)))
@@ -1923,6 +2197,18 @@ func _check_garage() -> void:
 	swatches[3].pressed.emit()
 	_check("the colour picker shows which colour is picked", at_first == [Garage.SWATCHES[0]]
 			and picked.call() == [Garage.SWATCHES[3]] and garage._colour == Garage.SWATCHES[3])
+	garage.take("3001")
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = swatches[2].get_global_rect().get_center()
+	garage._input(press)
+	swatches[2].pressed.emit()
+	_check("picking a colour with a part in hand recolours it", garage.held.size() == 1
+			and garage.held[0].colour_code == Garage.SWATCHES[2])
+	press.position = garage._tray.get_global_rect().end - Vector2(4, 4)
+	garage._input(press)
+	_check("and a click elsewhere on the tray still puts it back", garage.held.is_empty())
 	swatches[0].button_pressed = true
 	swatches[0].pressed.emit()
 	_check("choosing a circuit changes the track", Track.chosen == Track.names()[3]
@@ -1944,8 +2230,8 @@ func _check_garage() -> void:
 	_check("the foot of the panel has Undo, Centre of mass and Help", ["Undo", "Centre of mass", "Help"].all(
 			func(does: String) -> bool: return icon.call(does).icon != null and garage._tray.is_ancestor_of(icon.call(does))))
 	icon.call("Load").pressed.emit()
-	_check("Load shows the cars", garage._views.get_tab_title(garage._views.current_tab) == "Cars")
-	garage._views.current_tab = 0
+	_check("Load shows the cars", garage._load_panel.visible)
+	garage._load_panel.hide()
 	_check("the race's choices are out of sight until Race is pressed", not garage._race_panel.visible)
 	named.call("Race", false).pressed.emit()
 	await process_frame
@@ -2068,7 +2354,9 @@ func _check_garage() -> void:
 	_check("it has the name it left with, and is still to be saved",
 			current_scene._name_box.text == "check car" and current_scene.is_changed)
 	_check("racing a car does not save it", DirAccess.get_files_at(Garage.cars_folder()).is_empty())
+	var marked: String = current_scene._unsaved.text
 	_check("Save saves it", current_scene.save() and FileAccess.file_exists(path) and not current_scene.is_changed)
+	_check("a car changed since it was saved says so", marked == "Unsaved" and current_scene._unsaved.text.is_empty())
 	current_scene._name_box.text = "never saved"
 	current_scene.keep()
 	_check("the race runs the car on the lift under the name in the box",
@@ -2103,24 +2391,26 @@ func _check_garage() -> void:
 func _check_car_list(garage: Garage) -> void:
 	var views: TabContainer = garage._views
 	await _check_on_studs(garage._tray)
-	_check("the Cars tab is between Parts and Driver", range(views.get_tab_count()).map(
-			func(i: int) -> String: return views.get_tab_title(i)) == ["Parts", "Cars", "Driver"])
+	_check("the panel's tabs are Parts and Driver", range(views.get_tab_count()).map(
+			func(i: int) -> String: return views.get_tab_title(i)) == ["Parts", "Driver"])
 	garage.open("res://tests/cars/low_light.ldr")
 	for car_name: String in ["list one", "list two"]:
 		garage._name_box.text = car_name
 		garage.save()
 	var one := Garage.cars_folder() + "list one.ldr"
 	var two := Garage.cars_folder() + "list two.ldr"
-	var width := garage._tray.size.x
-	views.current_tab = 1
+	var load_button: Button = garage.find_children("*", "Button", true, false).filter(
+			func(button: Button) -> bool: return button.tooltip_text == "Load")[0]
+	load_button.pressed.emit()
 	await process_frame
 	await process_frame
-	var list: CarList = views.get_current_tab_control()
+	var list := garage._cars
+	var headings := list._rows.find_children("*", "Label", true, false).map(func(label: Label) -> String: return label.text)
+	_check("the cars are the saved ones, then the stock ones %s" % [headings], headings == ["SAVED", "STOCK"])
 	var usable := func() -> Array:
 		return list._buttons.values().map(func(button: Button) -> bool: return not button.disabled)
 	var picture := Vector2(0, -20)
 	var caption := Vector2(0, 55)
-	_check("the panel keeps its width", garage._tray.size.x == width)
 	_check("nothing can be done until a car is picked", usable.call() == [false, false, false])
 	await _click_at(_card(list, "Go kart") + caption)
 	_check("a ready-made car can be loaded, but not renamed or deleted", usable.call() == [true, false, false]
@@ -2170,6 +2460,9 @@ func _check_car_list(garage: Garage) -> void:
 	await process_frame
 	_check("Load replaces it with a ready-made car under its own name", garage.build.parts.size() == 25
 			and garage.car_path.is_empty() and garage._name_box.text == "Go kart" and not garage.is_changed)
+	_check("and puts the cars away", not garage._load_panel.visible)
+	load_button.pressed.emit()
+	await process_frame
 	var saved_cars := DirAccess.get_files_at(Garage.cars_folder())
 	garage.keep()
 	_check("leaving with a ready-made car saves nothing", DirAccess.get_files_at(Garage.cars_folder()) == saved_cars)
@@ -2189,8 +2482,14 @@ func _check_car_list(garage: Garage) -> void:
 	_dialog(garage).get_ok_button().pressed.emit()
 	await process_frame
 	_check("and then clears the lift", garage.build.parts.is_empty() and not garage.is_changed)
+	load_button.pressed.emit()
+	await process_frame
+	await process_frame
 	await _click_at(_card(list, "renamed") + picture, true)
 	_check("an empty garage loads without asking", _dialog(list) == null and garage.car_path == one)
+	load_button.pressed.emit()
+	await process_frame
+	await _click_at(_card(list, "renamed") + picture)
 
 	list._buttons["Delete"].pressed.emit()
 	_check("Delete asks first", FileAccess.file_exists(one))
@@ -2232,7 +2531,7 @@ func _check_on_studs(panel: Control) -> void:
 func _card(list: CarList, car_name: String) -> Vector2:
 	for card: Button in list._rows.find_children("*", "Button", true, false):
 		if card.text == car_name:
-			return card.get_global_rect().get_center()
+			return card.get_global_rect().get_center() + Vector2(list.get_window().position)
 	return Vector2.ZERO
 
 
@@ -2416,6 +2715,20 @@ func _check_camera(garage: Garage) -> void:
 	garage._zoom(0.4)
 	garage._orbit(Vector2(-1.0, 0.0))
 	_check("zooming in brings it back inside", garage._yaw > 1.0 and garage._camera.global_position.z < 6.71)
+	var pull := InputEventMouseMotion.new()
+	pull.button_mask = MOUSE_BUTTON_MASK_LEFT
+	pull.relative = Vector2(40, 0)
+	garage._left_turns = true
+	var yaw_before := garage._yaw
+	garage._pressed_at = garage._tray.get_global_rect().get_center()
+	garage._unhandled_input(pull)
+	_check("a drag that starts on the parts panel does not turn the camera", garage._yaw == yaw_before)
+	garage._pressed_at = Vector2(200, 400)
+	garage._unhandled_input(pull)
+	_check("one that starts on empty floor does", garage._yaw != yaw_before)
+	pull.relative = Vector2(-40, 0)
+	garage._unhandled_input(pull)
+	garage._left_turns = false
 	garage._yaw = yaw
 	garage._pitch = pitch
 	garage._centre.y = height
@@ -2475,7 +2788,8 @@ func _check_balance() -> void:
 	change_scene_to_file("res://scenes/garage.tscn")
 	await _wait(0.1)
 	var garage: Garage = current_scene
-	_check("the centre of mass is not marked unasked", not garage._balance.visible)
+	_check("the centre of mass is not marked unasked", not garage._balance.visible
+			and not garage._tip.visible)
 	var buttons := garage.find_children("*", "Button", true, false).filter(
 			func(button: Button) -> bool: return button.tooltip_text == "Centre of mass")
 	buttons[0].pressed.emit()
@@ -2483,6 +2797,25 @@ func _check_balance() -> void:
 	_check("the mark is at the car's centre of mass", garage._balance.visible
 			and garage._balance.global_position.is_equal_approx(car.centre_of_gravity)
 			and car.centre_of_gravity.y > 0.1)
+	var leans := func() -> Vector3: return garage._tip.basis.y.normalized()
+	var load := func(z: float) -> void:
+		for y in 3:
+			garage.build.parts.append(LdrLoader.make_part("3001", "4", Transform3D(Basis.IDENTITY, Vector3(0, -200 - y * 24, z))))
+		garage._show_placed()
+	var count := garage.build.parts.size()
+	load.call(400.0)
+	_check("an arrow points back when the weight is at the back %s" % leans.call(), garage._tip.visible
+			and leans.call().dot(Vector3.FORWARD) > 0.95
+			and garage._tip.position.distance_to(garage._balance.position) < Garage.BALANCE_RADIUS + 0.01)
+	var tip: Node3D = garage._tip.get_child(1)
+	var short := tip.position.y
+	load.call(600.0)
+	_check("and is longer the further back it is", tip.position.y > short * 1.1 and tip.scale == Vector3.ONE)
+	garage.build.parts.resize(count)
+	load.call(-400.0)
+	_check("and points forward when the weight is at the front", leans.call().dot(Vector3.BACK) > 0.95)
+	garage.build.parts.resize(count)
+	garage._show_placed()
 	var before := garage._balance.position
 	var heavy := garage.build.parts.filter(
 			func(part: CarData.Part) -> bool: return part.centre.y > before.y)

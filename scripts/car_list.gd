@@ -1,10 +1,12 @@
 class_name CarList
 extends VBoxContainer
-## The garage's Cars tab: pictures of the saved and ready-made cars, with buttons that
-## load, rename or delete the one selected.
+## What the garage's Load button opens: pictures of the saved and stock cars, with
+## buttons that load, rename or delete the one selected.
 
 ## Height of the name at the bottom of a picture.
 const NAME_HEIGHT := 28.0
+## How much of the list shows before it scrolls.
+const HEIGHT := 460.0
 
 var _garage: Garage
 var _rows := Plate.new()
@@ -14,10 +16,9 @@ var _buttons: Dictionary[String, Button] = {}
 
 func _init(garage: Garage) -> void:
 	_garage = garage
-	name = "Cars"
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size.y = HEIGHT
 	add_child(scroll)
 	scroll.add_child(_rows)
 	var bar := HBoxContainer.new()
@@ -31,9 +32,6 @@ func _init(garage: Garage) -> void:
 		button.pressed.connect(action[1])
 		bar.add_child(button)
 		_buttons[action[0]] = button
-	visibility_changed.connect(func() -> void:
-		if is_visible_in_tree():
-			refresh())
 
 
 func refresh() -> void:
@@ -42,7 +40,7 @@ func refresh() -> void:
 		child.queue_free()
 	_cards = ButtonGroup.new()
 	_cards.pressed.connect(func(_card: BaseButton) -> void: _show_actions())
-	for section: Array in [["Saved", Garage.cars_folder()], ["Ready-made", Garage.STOCK_FOLDER]]:
+	for section: Array in [["Saved", Garage.cars_folder()], ["Stock", Garage.STOCK_FOLDER]]:
 		var row := HFlowContainer.new()
 		for file in DirAccess.get_files_at(section[1]):
 			if file.ends_with(".ldr"):
@@ -99,9 +97,10 @@ static func _can_change(path: String) -> bool:
 
 
 func _show_actions() -> void:
-	_buttons["Load"].disabled = _selected().is_empty()
-	_buttons["Rename"].disabled = not _can_change(_selected())
-	_buttons["Delete"].disabled = not _can_change(_selected())
+	var path := _selected()
+	_buttons["Load"].disabled = path.is_empty()
+	_buttons["Rename"].disabled = not _can_change(path)
+	_buttons["Delete"].disabled = not _can_change(path)
 
 
 func ask_to_load() -> void:

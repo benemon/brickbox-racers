@@ -25,10 +25,12 @@ static var wins: Dictionary[String, int] = {}
 ## Every game's folder, the last played first.
 static func all() -> Array[String]:
 	var result: Array[String] = []
+	var played: Dictionary[String, float] = {}
 	for name in DirAccess.get_directories_at(root):
 		if FileAccess.file_exists(root + name + "/" + FILE):
 			result.append(root + name + "/")
-	result.sort_custom(func(a: String, b: String) -> bool: return _read(a).played > _read(b).played)
+			played[result[-1]] = _read(result[-1]).played
+	result.sort_custom(func(a: String, b: String) -> bool: return played[a] > played[b])
 	return result
 
 

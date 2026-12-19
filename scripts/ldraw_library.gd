@@ -91,7 +91,6 @@ static func _build(source: Model) -> ArrayMesh:
 			surface.add_vertex(vertices[i])
 		surface.index()
 		built.add_surface(Mesh.PRIMITIVE_TRIANGLES, surface.commit_to_arrays(), [], {}, null, code)
-	# Far away, the engine draws simpler versions.
 	built.generate_lods(rad_to_deg(SMOOTH_ANGLE), 0.0, [])
 	var result := built.get_mesh()
 	if not source.edges.is_empty():

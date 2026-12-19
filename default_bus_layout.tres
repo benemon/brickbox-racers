@@ -1,10 +1,21 @@
-[gd_resource type="AudioBusLayout" load_steps=2 format=3]
+[gd_resource type="AudioBusLayout" load_steps=5 format=3]
 
 [sub_resource type="AudioEffectReverb" id="room"]
 room_size = 0.45
 damping = 0.4
 predelay_msec = 25.0
 wet = 0.22
+
+[sub_resource type="AudioEffectDistortion" id="grit"]
+mode = 3
+drive = 0.5
+post_gain = -4.0
+
+[sub_resource type="AudioEffectLowPassFilter" id="muffle"]
+cutoff_hz = 2200.0
+
+[sub_resource type="AudioEffectChorus" id="cylinders"]
+wet = 0.3
 
 [resource]
 bus/1/name = &"Workshop"
@@ -15,3 +26,15 @@ bus/1/volume_db = 0.0
 bus/1/send = &"Master"
 bus/1/effect/0/effect = SubResource("room")
 bus/1/effect/0/enabled = true
+bus/2/name = &"Engines"
+bus/2/solo = false
+bus/2/mute = false
+bus/2/bypass_fx = false
+bus/2/volume_db = 3.0
+bus/2/send = &"Master"
+bus/2/effect/0/effect = SubResource("grit")
+bus/2/effect/0/enabled = true
+bus/2/effect/1/effect = SubResource("muffle")
+bus/2/effect/1/enabled = true
+bus/2/effect/2/effect = SubResource("cylinders")
+bus/2/effect/2/enabled = true

@@ -96,8 +96,9 @@ func _send(walker: Walker) -> void:
 	var taken: Array[Vector2i] = []
 	for other in walkers:
 		if other != walker:
-			for point in _points(other):
+			for point in other.route:
 				_block_around(point, taken)
+			_block_around(other.floor_point(), taken)
 	var station: Array = _stations.pick_random()
 	var path := PackedVector2Array()
 	if _grid.is_point_solid(_cell(walker.floor_point())):
@@ -126,12 +127,6 @@ func _way_out(from: Vector2) -> PackedVector2Array:
 			if not _grid.is_point_solid(Vector2i(x, y)) and point.distance_to(from) < nearest.distance_to(from):
 				nearest = point
 	return [nearest] if nearest.is_finite() else []
-
-
-func _points(walker: Walker) -> PackedVector2Array:
-	var points := walker.route.duplicate()
-	points.append(walker.floor_point())
-	return points
 
 
 func _is_free(point: Vector2, walker: Walker) -> bool:

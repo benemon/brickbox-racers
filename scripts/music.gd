@@ -4,6 +4,8 @@ extends AudioStreamPlayer
 ## from one to the other.
 
 const TUNE := "res://music/limit_70.mp3"
+## Played by the race for its podium.
+const PODIUM := "res://music/mighty_like_us.mp3"
 const VOLUME := -14.0
 
 static var player: Music

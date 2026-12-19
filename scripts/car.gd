@@ -38,6 +38,8 @@ const GROUND_CLEARANCE := 0.18
 const TIPPED_BELOW := 0.5
 const RECOVERY_SECONDS := 2.5
 
+signal placed
+
 var data: CarData
 var structure: Structure
 ## The part each collision shape belongs to.
@@ -46,6 +48,7 @@ var shape_parts: Array[CarData.Part] = []
 var lost := Node.new()
 ## The wheels on the road. It plays all the time, at no volume when they are not rolling.
 var road := AudioStreamPlayer3D.new()
+var engine := EngineSound.new()
 ## Whether putting the car back leaves it as it is, rather than whole.
 var keeps_damage := false
 ## What the names of the keys that drive it end in, when two share the screen.
@@ -78,13 +81,14 @@ func _init(car_data: CarData) -> void:
 	road.max_distance = ROAD_CARRIES * 12.0
 	road.volume_linear = 0.0
 	add_child(road)
+	add_child(engine)
 	build(_whole, _whole_structure)
 
 
 ## Makes the car out of these parts, leaving the rest of the world where it was.
 func build(car_data: CarData, its_structure: Structure) -> void:
 	for child in get_children():
-		if child != lost and child != road:
+		if child not in [lost, road, engine]:
 			remove_child(child)
 			child.queue_free()
 	if data and is_inside_tree():
@@ -144,6 +148,15 @@ func forward_speed() -> float:
 	return linear_velocity.dot(global_basis.z)
 
 
+## How far the pedal is down, with less than nothing for the brake.
+func pedal() -> float:
+	return _throttle
+
+
+func is_on_wheels() -> bool:
+	return _wheels.keys().any(func(node: VehicleWheel3D) -> bool: return node.is_in_contact())
+
+
 func _ready() -> void:
 	# From a different place for each car, or a grid of them would sound like one.
 	road.play(randf() * road.stream.get_length())
@@ -186,12 +199,13 @@ func _physics_process(delta: float) -> void:
 
 func _apply_tyres() -> void:
 	var resistance := 0.0
+	var standing := _standing()
 	for node in _wheels:
 		var wheel := _wheels[node]
 		var on_tarmac := Track.is_tarmac(node.global_position)
 		node.wheel_friction_slip = wheel.grip_tarmac if on_tarmac else wheel.grip_rough
 		var squeezed := node.wheel_rest_length - (_top(node) - node.position.y)
-		var firmer := maxf(1.0, squeezed / (_standing() * FIRM_FROM)) ** 3
+		var firmer := maxf(1.0, squeezed / (standing * FIRM_FROM)) ** 3
 		node.suspension_stiffness = SPRING * firmer
 		# A firmer spring needs more damping to settle as soon.
 		node.damping_compression = DAMPING.x * sqrt(firmer)
@@ -277,10 +291,11 @@ func repair() -> void:
 func place(where: Vector3, heading: Vector3) -> void:
 	var yaw := atan2(heading.x, heading.z)
 	global_transform = Transform3D(Basis(Vector3.UP, yaw),
-			Vector3(where.x, ride_height() + 0.1, where.z))
+			Vector3(where.x, Track.height(where) + ride_height() + 0.1, where.z))
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 	_throttle = 0.0
+	placed.emit()
 
 
 func _add_wheel(wheel: CarData.Wheel, is_front: bool) -> void:

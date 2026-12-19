@@ -28,9 +28,10 @@ func _init(its_parts: Array[CarData.Part], known: Variant = null) -> void:
 		return
 	var bounds: Array[AABB] = []
 	for i in parts.size():
+		var box := Build.bounds(parts[i])
+		bounds.append(box)
 		# Studs and pins stick out of the bounds.
-		var reach := Build.bounds(parts[i]).grow(Build.STUD_RADIUS * 5.0)
-		bounds.append(Build.bounds(parts[i]))
+		var reach := box.grow(Build.STUD_RADIUS * 5.0)
 		for j in i:
 			if not reach.intersects(bounds[j]):
 				continue

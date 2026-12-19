@@ -173,11 +173,15 @@ static func _is_round(part: CarData.Part) -> bool:
 	return part.spec.role in ["wheel", "tyre"]
 
 
-## The space a part fills. Hollow parts list several boxes in the catalogue.
-static func solids(part: CarData.Part) -> Array[AABB]:
+## The space a part fills. Hollow parts list several boxes in the catalogue. A sloped
+## part lists steps to build against, and is one box in a crash.
+static func solids(part: CarData.Part, to_build := true) -> Array[AABB]:
 	var result: Array[AABB] = []
-	if part.spec.has("solids"):
-		for s: Array in part.spec.solids:
+	var boxes: Array = part.spec.get("solids", [])
+	if to_build:
+		boxes = part.spec.get("steps", boxes)
+	if not boxes.is_empty():
+		for s: Array in boxes:
 			var low := Vector3(s[0], s[1], s[2])
 			result.append(part.placement * AABB(low, Vector3(s[3], s[4], s[5]) - low))
 	else:

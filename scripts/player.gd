@@ -31,7 +31,7 @@ var _new_position_for := 0.0
 
 func _ready() -> void:
 	$HUD/Lap.visible = race != null
-	_position.visible = race != null
+	_position.visible = race != null and not Main.derby
 	_position.pivot_offset = _position.size / 2.0
 	$HUD/Time.visible = Main.mode != Main.Mode.TEST_DRIVE
 	$HUD/LapTimes.visible = Main.mode == Main.Mode.TIME_TRIAL
@@ -42,13 +42,16 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	$HUD/Speed.text = "%d km/h" % (absf(car.forward_speed()) * 3.6)
+	$HUD/Speed.text = "%d mph" % (absf(car.forward_speed()) * Main.MPH)
 	$HUD/Time.text = "Time: " + Main.time_text(laps.current)
 	$HUD/LapTimes.text = "Last: %s\nBest: %s" % [_lap_text(laps.last), _lap_text(laps.best)]
 	if race:
 		$HUD/Time.text = "Time: " + Main.time_text(race.times.get(car, maxf(race.clock, 0.0)))
-		$HUD/Lap.text = "Lap %d of %d" % [mini(laps.count + 1, race.laps), race.laps]
-		_show_position(delta)
+		if Main.derby:
+			$HUD/Lap.text = "Cars left: %d" % (race.racers.size() - race.outs.size())
+		else:
+			$HUD/Lap.text = "Lap %d of %d" % [mini(laps.count + 1, race.laps), race.laps]
+			_show_position(delta)
 
 
 ## Returns whether this step finished a lap that counts.
@@ -89,6 +92,8 @@ func show_warning(delta: float) -> void:
 	_warning.visible = true
 	if is_playing and _wrecked_for > 0.0 and not car.keeps_damage:
 		_warning.text = "Rebuild: %d" % ceili(SECONDS_WRECKED - _wrecked_for)
+	elif is_playing and Main.derby and car.stopped_for > Race.SECONDS_STOPPED / 2.0:
+		_warning.text = "Drive: %d" % ceili(Race.SECONDS_STOPPED - car.stopped_for)
 	elif is_playing and _off_track_for > 0.0:
 		_warning.text = "Return to track: %d" % ceili(SECONDS_OFF_TRACK - _off_track_for)
 	elif _notice_for > 0.0:
@@ -105,7 +110,7 @@ func rebuild() -> void:
 func _put_back() -> void:
 	_off_track_for = 0.0
 	_wrecked_for = 0.0
-	var middle := Track.nearest_middle(left_at)
+	var middle := Track.at(Track.along(left_at))
 	if Track.pit and Track.DRIVE.has_point(Vector2(left_at.x, left_at.z)):
 		middle = Transform3D.IDENTITY
 		has_left = false

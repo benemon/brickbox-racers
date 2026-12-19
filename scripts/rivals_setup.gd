@@ -4,8 +4,13 @@ extends Node3D
 
 const SIDES: Array[String] = ["Left player: W, A, S, D", "Right player: arrow keys"]
 const READY_MADE := "Ready-made"
+## What the car a game has in its garage, not yet saved, is called.
+const IN_GARAGE := "In the garage"
+const KINDS: Array[String] = ["Race", "Derby"]
 ## How many squares wide each player's panel is.
 const SQUARES := 12
+
+static var is_derby := false
 
 ## What each player picks from: the saved games, and the cars of the one picked.
 var _games: Array[HFlowContainer] = []
@@ -28,6 +33,9 @@ func _ready() -> void:
 		layer.add_child(panel)
 		panel.add_child(_make_plate(side))
 		_list_games(side)
+	_add_menu(bar, "Mode", KINDS, KINDS[int(is_derby)], func(kind: String) -> void:
+		is_derby = kind == KINDS[1]
+		_show_race_menus(bar))
 	_add_menu(bar, "Track", Track.names(), Track.chosen, func(circuit: String) -> void: Track.chosen = circuit)
 	_add_menu(bar, "Laps", [1, 3, 5, 10], Main.race_laps, func(laps: int) -> void: Main.race_laps = laps)
 	_add_menu(bar, "Rules", SavedGame.RULES, SavedGame.RULES[int(Main.rivals_mean)],
@@ -41,11 +49,19 @@ func _ready() -> void:
 	Garage.paint_green(_start)
 	bar.add_child(_start)
 	add_child(PauseMenu.new([["Main menu", "4", _leave]]))
+	_show_race_menus(bar)
 	_show_start()
+
+
+## A derby has no track or laps to pick, and always eight cars.
+func _show_race_menus(bar: Control) -> void:
+	for title: String in ["Track", "Laps", "Computer cars"]:
+		bar.get_node(title).visible = not is_derby
 
 
 func start() -> void:
 	Main.mode = Main.Mode.RIVALS
+	Main.derby = is_derby
 	get_tree().change_scene_to_file("res://scenes/main.tscn")
 
 
@@ -88,9 +104,10 @@ func _list_games(side: int) -> void:
 
 ## The ready-made cars as they come, or a saved game with its driver.
 func _game_card(game: String) -> Button:
-	var driver := READY_MADE if game.is_empty() else str(SavedGame.describe(game).driver.name)
-	if not game.is_empty() and LDrawLibrary.is_installed():
-		return PictureButton.of_text(driver, SavedGame.describe(game).driver.standing())
+	var design: DriverDesign = null if game.is_empty() else SavedGame.describe(game).driver
+	var driver := design.name if design else READY_MADE
+	if design and LDrawLibrary.is_installed():
+		return PictureButton.of_text(driver, design.standing())
 	var card := Button.new()
 	card.text = driver
 	card.focus_mode = Control.FOCUS_NONE
@@ -114,13 +131,23 @@ func _list_cars(side: int) -> void:
 	if not game.is_empty():
 		folders.push_front(game + SavedGame.CARS)
 	var group := ButtonGroup.new()
+	var paths: Array[String] = []
+	var facts := ConfigFile.new()
+	if not game.is_empty() and facts.load(game + Garage.LIFT_FACTS) == OK \
+			and facts.get_value("lift", "is_changed", false):
+		paths.append(game + Garage.LIFT)
 	for folder in folders:
 		for file in DirAccess.get_files_at(folder):
-			if not file.ends_with(".ldr") or not _has_driver(folder + file):
-				continue
-			var card := CarList.picture(folder + file, group)
-			card.button_pressed = folder + file == Main.rivals_cars[side]
-			card.pressed.connect(choose_car.bind(side, folder + file))
+			if file.ends_with(".ldr"):
+				paths.append(folder + file)
+	for path in paths:
+		if _has_seat(path):
+			var card := CarList.picture(path, group)
+			if path == game + Garage.LIFT:
+				card.text = IN_GARAGE
+				card.tooltip_text = IN_GARAGE
+			card.button_pressed = path == Main.rivals_cars[side]
+			card.pressed.connect(choose_car.bind(side, path))
 			_cars[side].add_child(card)
 	if group.get_pressed_button() == null:
 		Main.rivals_cars[side] = ""
@@ -135,8 +162,9 @@ func choose_car(side: int, path: String) -> void:
 	_show_start()
 
 
-static func _has_driver(path: String) -> bool:
-	return LdrLoader.read(path).parts.any(func(part: CarData.Part) -> bool: return part.spec.role == "driver")
+## Whether a driver is in it or could get in.
+static func _has_seat(path: String) -> bool:
+	return LdrLoader.read(path).parts.any(func(part: CarData.Part) -> bool: return part.spec.role in ["driver", "seat"])
 
 
 func _show_start() -> void:

@@ -1159,6 +1159,14 @@
       {"model": "tree_moulded", "at": 746.5, "side": 19.5}
     ]
   },
+  "Brick Bowl": {
+    "arena": 38.2,
+    "scenery": [
+      {"model": "barrier", "at": 2.0, "side": 0.01, "count": 60, "every": 4.0, "solid": true},
+      {"model": "grandstand", "at": 0, "side": 4.5, "count": 40, "every": 6.0, "solid": true},
+      {"model": "grandstand", "at": 0, "side": 6.0, "count": 40, "every": 6.0, "solid": true, "lift": 0.9}
+    ]
+  },
   "Test track": {
     "corners": [[0, 48, 0], [-115, 48, 28], [-115, 108, 20], [-62, 108, 20], [-42, 150, 25], [45, 150, 22], [62, 112, 14], [115, 112, 20], [115, 48, 28]],
     "pit": [[84, 46, 0], [56, 32.7, 40], [-56, 32.7, 40], [-84, 46, 0]],
