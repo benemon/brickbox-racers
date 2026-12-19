@@ -11,6 +11,7 @@ mkdir -p "$stage" "build/$name/licences"
 
 # The build is of what is committed, with the LDraw files it uses in place of the library.
 git archive HEAD | tar -x -C "$stage"
+godot --headless --path . --import
 godot --headless --path . --script tools/ldraw_subset.gd -- "$PWD/$stage/ldraw"
 godot --headless --path "$stage" --import
 godot --headless --path "$stage" --export-release macOS "$PWD/build/$name/Brickbox Racers.app"
