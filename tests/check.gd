@@ -2263,6 +2263,8 @@ func _check_garage() -> void:
 		var sunk := Build.moved(garage.held, garage._spot)
 		_check("first part %s stands on the lift, which stays put" % id, garage.get_node("Lift").position.y == 0.0
 				and is_zero_approx(Garage._underside(sunk)))
+		_check("first part %s is see-through until it is clicked into place" % id,
+				garage.get_node("Held").get_child(0).transparency > 0.0)
 	garage._drop()
 	garage.take("3034")
 	_press("turn_part_left")

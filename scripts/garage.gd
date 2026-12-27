@@ -600,8 +600,6 @@ func _aim() -> void:
 	$Held.transform = LdrLoader.TO_GODOT * move * LdrLoader.TO_GODOT.affine_inverse()
 	if _driver:
 		_driver.watching = $Held.global_transform * held[0].centre
-	for visual: PartVisual in $Held.get_children():
-		visual.transparency = 0.0 if _spot != null else LOOSE_FADE
 
 
 ## The move that sits a held driver in the seat pointed at, or null. The nearest
@@ -615,6 +613,8 @@ func _seat_under(part: CarData.Part) -> Variant:
 
 func _show_held() -> void:
 	_fill($Held, held)
+	for visual: PartVisual in $Held.get_children():
+		visual.transparency = LOOSE_FADE
 	_aim()
 
 
